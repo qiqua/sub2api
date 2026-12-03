@@ -13,10 +13,10 @@ import (
 )
 
 var (
-	ErrExcelConflict    = errors.New("Excel authorization changed; reload the account")
-	ErrExcelRejected    = errors.New("Excel authorization was rejected; authorize this account again")
-	ErrExcelUnavailable = errors.New("Excel authorization is unavailable")
-	ErrExcelConsent     = errors.New("Excel authorization requires an eligible account, explicit consent and an approved deployment client")
+	ErrExcelConflict    = errors.New("authorization for Excel changed; reload the account")
+	ErrExcelRejected    = errors.New("authorization for Excel was rejected; authorize this account again")
+	ErrExcelUnavailable = errors.New("authorization for Excel is unavailable")
+	ErrExcelConsent     = errors.New("authorization for Excel requires an eligible account, explicit consent and an approved deployment client")
 )
 
 const excelPolicyKey = "excel_bps_policy"

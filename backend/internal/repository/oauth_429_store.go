@@ -201,7 +201,7 @@ func (f oauth429Fence) eligible(requestModel, model, endpoint, hash, fallback st
 	a := f.account
 	return a != nil && f.cfg.Enabled && a.Platform == service.PlatformOpenAI && a.Type == service.AccountTypeOAuth && a.Schedulable &&
 		a.Status == service.StatusActive && a.Concurrency > 0 && (!a.AutoPauseOnExpired || a.ExpiresAt == nil || a.ExpiresAt.After(f.now)) &&
-		(a.Proxy == nil || (a.Proxy.IsActive() && !a.Proxy.IsExpired(f.now))) && !(a.SupportsAccountQuota() && a.IsQuotaExceeded()) &&
+		(a.Proxy == nil || (a.Proxy.IsActive() && !a.Proxy.IsExpired(f.now))) && (!a.SupportsAccountQuota() || !a.IsQuotaExceeded()) &&
 		(!strings.HasSuffix(endpoint, "/compact") || fallback == f.fallback) && hash != "" &&
 		hash == service.OAuth429RouteHash(a) && service.OAuth429RouteMatches(a, requestModel, model, endpoint, f.fallback)
 }

@@ -79,7 +79,8 @@ type eventWriter struct {
 
 func (w *eventWriter) write(kind string, payload object) error {
 	if len(kind) == 0 || len(kind) > 128 || strings.IndexFunc(kind, func(c rune) bool {
-		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-')
+		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
+		return !allowed
 	}) >= 0 {
 		return errors.New("basispoints invalid SSE event name")
 	}

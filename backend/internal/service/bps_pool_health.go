@@ -58,7 +58,7 @@ func newBPSProbe(target string) func(context.Context, string) string {
 func bpsCheck204(ctx context.Context, target string, rt http.RoundTripper) string {
 	// A single RoundTrip never follows redirects, consults a cookie jar or
 	// attaches headers inherited from the caller.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil) //nolint:gosec // G704: fixed operator HTTPS endpoint, host and resolved IP checked in newBPSProbe; no request-supplied URL or redirects.
 	if err != nil {
 		return "unconfigured"
 	}
