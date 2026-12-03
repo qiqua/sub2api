@@ -52,3 +52,17 @@ func TestUpstreamDrainReleaseDoesNotCancelCaller(t *testing.T) {
 	require.NoError(t, client.Err())
 	cancelClient()
 }
+
+func TestHardAdmissionEndsUpstreamAttemptOnLeaseLoss(t *testing.T) {
+	parent, lose := context.WithCancelCause(context.Background())
+	hard := false
+	control := WithRequiredUpstreamCancellationWhen(parent, func() bool { return hard })
+	before, stopBefore := NewUpstreamAttemptContext(DetachUpstreamContext(control), time.Hour)
+	defer stopBefore()
+	hard = true
+	active, stopActive := NewUpstreamAttemptContext(DetachUpstreamContext(control), time.Hour)
+	defer stopActive()
+	lose(context.DeadlineExceeded)
+	require.ErrorIs(t, context.Cause(active), context.DeadlineExceeded)
+	require.NoError(t, before.Err())
+}

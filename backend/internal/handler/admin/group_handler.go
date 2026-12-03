@@ -25,6 +25,7 @@ type GroupHandler struct {
 	adminService         service.AdminService
 	dashboardService     *service.DashboardService
 	groupCapacityService *service.GroupCapacityService
+	concurrencyService   *service.ConcurrencyService
 	cfg                  *config.Config
 }
 
@@ -92,14 +93,15 @@ func (f optionalLimitField) ToServiceInput() *float64 {
 
 // NewGroupHandler creates a new admin group handler
 func NewGroupHandler(adminService service.AdminService, dashboardService *service.DashboardService, groupCapacityService *service.GroupCapacityService) *GroupHandler {
-	return NewGroupHandlerWithConfig(adminService, dashboardService, groupCapacityService, nil)
+	return NewGroupHandlerWithConfig(adminService, dashboardService, groupCapacityService, nil, nil)
 }
 
-func NewGroupHandlerWithConfig(adminService service.AdminService, dashboardService *service.DashboardService, groupCapacityService *service.GroupCapacityService, cfg *config.Config) *GroupHandler {
+func NewGroupHandlerWithConfig(adminService service.AdminService, dashboardService *service.DashboardService, groupCapacityService *service.GroupCapacityService, concurrencyService *service.ConcurrencyService, cfg *config.Config) *GroupHandler {
 	return &GroupHandler{
 		adminService:         adminService,
 		dashboardService:     dashboardService,
 		groupCapacityService: groupCapacityService,
+		concurrencyService:   concurrencyService,
 		cfg:                  cfg,
 	}
 }
@@ -994,6 +996,7 @@ func (h *GroupHandler) GetGroupAPIKeys(c *gin.Context) {
 		return
 	}
 
+	service.FillAPIKeyListStats(c.Request.Context(), h.concurrencyService, keys)
 	outKeys := make([]dto.APIKey, 0, len(keys))
 	for i := range keys {
 		outKeys = append(outKeys, *dto.APIKeyFromService(&keys[i]))

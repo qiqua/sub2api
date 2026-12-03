@@ -603,7 +603,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	pricingAt time.Time,
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
-	if result != nil && result.WebSearchCalls > 0 {
+	if result != nil && result.WebSearchCalls > 0 && result.UpstreamEndpoint != excelBPSResponsesPath {
 		// Codex alpha/search 网页搜索按次计费：上游不返回 usage/token 字段，单价只取
 		// 分组覆盖价（nil 时默认 0.01 = 官方 $10/1000 次），不参与渠道级模型定价。
 		// 倍率与 image/video 按次口径一致：使用不含高峰因子的基础倍率
@@ -672,6 +672,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	// Search surcharge is additive. Never let a zero/default search cost mask a
 	// real token-pricing failure for requests that attempted token billing.
 	searchCost := (*CostBreakdown)(nil)
+	if result != nil && result.UpstreamEndpoint == excelBPSResponsesPath && result.WebSearchCalls > 0 {
+		searchCost = s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier)
+	}
 	if result != nil && result.SearchCount > 0 {
 		price := groupSearchPricePer1kFromAPIKey(apiKey)
 		if price != nil && *price == 0 {

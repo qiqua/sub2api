@@ -120,6 +120,12 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 			})
 		}
 
+		if peekUpstreamContextRejection(resp) {
+			_ = resp.Body.Close()
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, ErrUpstreamContextRejection
+		}
+
 		// 透传分支禁止 400 请求体降级重试（该重试会改写请求体）
 		if resp.StatusCode >= 400 && resp.StatusCode != 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
 			if attempt < maxRetryAttempts {
@@ -427,6 +433,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	type scanEvent struct {
 		line string
 		err  error
+		contextStatus int
 	}
 	events := make(chan scanEvent, 16)
 	done := make(chan struct{})
@@ -448,14 +455,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	go func(scanBuf *sseScannerBuf64K) {
 		defer putSSEScannerBuf64K(scanBuf)
 		defer close(events)
-		for scanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			_ = sendEvent(scanEvent{err: err})
+		status, err := scanAnthropicPassthroughSSE(scanner, &lastReadAt, func(line string) bool {
+			return sendEvent(scanEvent{line: line})
+		})
+		if status != 0 || err != nil {
+			_ = sendEvent(scanEvent{contextStatus: status, err: err})
 		}
 	}(scanBuf)
 	defer close(done)
@@ -524,6 +528,10 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("stream usage incomplete: missing terminal event")
 				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
+			}
+			if ev.contextStatus != 0 {
+				writeContextRejection(c, ev.contextStatus, "messages")
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, ErrUpstreamContextRejection
 			}
 			if ev.err != nil {
 				if sawTerminalEvent {

@@ -82,8 +82,16 @@ type DataImportResult struct {
 	ProxyReused    int               `json:"proxy_reused"`
 	ProxyFailed    int               `json:"proxy_failed"`
 	AccountCreated int               `json:"account_created"`
+	AccountReused  int               `json:"account_reused"`
+	AccountPaused  int               `json:"account_paused"`
+	PausedAccounts []ImportPause     `json:"paused_accounts,omitempty"`
 	AccountFailed  int               `json:"account_failed"`
 	Errors         []DataImportError `json:"errors,omitempty"`
+}
+
+type ImportPause struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
 type DataImportError struct {
@@ -226,6 +234,10 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 }
 
 func (h *AccountHandler) ImportData(c *gin.Context) {
+	if err := service.CheckOAuthImportAccess(c.Request.Context()); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	var req DataImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
@@ -450,7 +462,13 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			SkipDefaultGroupBind: skipDefaultGroupBind,
 		}
 
-		created, err := h.adminService.CreateAccount(ctx, accountInput)
+		var created *service.Account
+		isNew := true
+		if item.Type == service.AccountTypeOAuth && service.SupportsOAuthImportPolicy(item.Platform) {
+			created, isNew, err = h.createImportedOAuth(ctx, accountInput, service.OAuthImportJSON)
+		} else {
+			created, err = h.adminService.CreateAccount(ctx, accountInput)
+		}
 		if err != nil {
 			result.AccountFailed++
 			result.Errors = append(result.Errors, DataImportError{
@@ -460,11 +478,21 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			})
 			continue
 		}
+		if !isNew {
+			result.AccountReused++
+			continue
+		}
+		if reason, ok := created.Extra["oauth_import_pause_reason"].(string); !created.Schedulable && ok {
+			result.AccountPaused++
+			result.PausedAccounts = append(result.PausedAccounts, ImportPause{Name: item.Name, Reason: reason})
+		}
 		// 收集 Antigravity OAuth 账号，稍后异步设置隐私
-		if created.Platform == service.PlatformAntigravity && created.Type == service.AccountTypeOAuth {
+		if created.Platform == service.PlatformAntigravity && created.Type == service.AccountTypeOAuth && created.Schedulable {
 			privacyAccounts = append(privacyAccounts, created)
 		}
-		h.scheduleGrokImportProbe(created)
+		if item.Type != service.AccountTypeOAuth || created.Schedulable {
+			h.scheduleGrokImportProbe(created)
+		}
 		result.AccountCreated++
 	}
 
@@ -689,7 +717,10 @@ func validateDataAccount(item DataAccount) error {
 	if strings.TrimSpace(item.Type) == "" {
 		return errors.New("account type is required")
 	}
-	if len(item.Credentials) == 0 {
+	if item.Type == service.AccountTypeOAuth && !service.SupportsOAuthImportPolicy(item.Platform) {
+		return errors.New("unsupported OAuth import platform")
+	}
+	if len(item.Credentials) == 0 && item.Type != service.AccountTypeOAuth {
 		return errors.New("account credentials is required")
 	}
 	switch item.Type {

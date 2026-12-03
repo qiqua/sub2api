@@ -293,8 +293,7 @@ func TestOpenAIGatewayService_APIKeyPassthrough_ContextWindowPreservesCodeAndCom
 		body := rec.Body.String()
 		require.Equal(t, "invalid_request_error", gjson.Get(body, "error.type").String())
 		require.Equal(t, "context_length_exceeded", gjson.Get(body, "error.code").String())
-		require.Equal(t, "input", gjson.Get(body, "error.param").String())
-		require.Contains(t, gjson.Get(body, "error.message").String(), "exceeds the context window")
+		require.NotEmpty(t, gjson.Get(body, "error.message").String())
 	})
 
 	t.Run("invalid_encrypted_content after compact keepalive emits response.failed SSE", func(t *testing.T) {
@@ -412,7 +411,7 @@ func TestOpenAIGatewayService_APIKeyPassthrough_StructuredErrorHardening(t *test
 		} {
 			t.Run(name, func(t *testing.T) {
 				rec, c := newOpenAIPassthroughErrorTestContext()
-				upstreamBody := `{"error":{"message":"` + prefix + ` h.example","type":"invalid_request_error","code":"context_length_exceeded","param":"input"}}`
+				upstreamBody := `{"error":{"message":"` + prefix + ` h.example","type":"invalid_request_error","code":"invalid_encrypted_content","param":"input"}}`
 				require.NotPanics(t, func() {
 					forwardOpenAIPassthroughErrorForTest(t, c, http.StatusBadRequest, upstreamBody,
 						map[string]any{"api_key": "sk-test", "base_url": "https://h.example/v1"})
@@ -421,7 +420,7 @@ func TestOpenAIGatewayService_APIKeyPassthrough_StructuredErrorHardening(t *test
 				body := rec.Body.String()
 				require.NotContains(t, strings.ToLower(body), "h.example")
 				require.Contains(t, gjson.Get(body, "error.message").String(), "[upstream]")
-				require.Equal(t, "context_length_exceeded", gjson.Get(body, "error.code").String())
+				require.Equal(t, "invalid_encrypted_content", gjson.Get(body, "error.code").String())
 			})
 		}
 	})

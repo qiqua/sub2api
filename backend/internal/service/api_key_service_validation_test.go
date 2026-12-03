@@ -19,6 +19,7 @@ func TestValidateCreateAPIKeyRequestNumericLimits(t *testing.T) {
 	invalidExpiry := 0
 	tests := []CreateAPIKeyRequest{
 		{Quota: -1},
+		{ConcurrencyLimit: -1},
 		{Quota: math.NaN()},
 		{Quota: math.Inf(1)},
 		{RateLimit5h: -1},
@@ -33,10 +34,12 @@ func TestValidateCreateAPIKeyRequestNumericLimits(t *testing.T) {
 
 func TestValidateUpdateAPIKeyRequestNumericLimits(t *testing.T) {
 	zero, large, negative, nan, inf := 0.0, 1e100, -1.0, math.NaN(), math.Inf(1)
+	negativeConcurrency := -1
 	require.NoError(t, validateUpdateAPIKeyRequest(UpdateAPIKeyRequest{Quota: &zero, RateLimit7d: &large}))
 
 	for _, req := range []UpdateAPIKeyRequest{
 		{Quota: &negative},
+		{ConcurrencyLimit: &negativeConcurrency},
 		{RateLimit5h: &nan},
 		{RateLimit1d: &inf},
 		{RateLimit7d: &negative},

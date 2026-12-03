@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strconv"
@@ -41,6 +42,7 @@ type CreateAPIKeyRequest struct {
 	IPBlacklist       []string `json:"ip_blacklist"`
 	Quota             *float64 `json:"quota"`
 	ExpiresInDays     *int     `json:"expires_in_days"`
+	ConcurrencyLimit  json.RawMessage `json:"concurrency_limit,omitempty"`
 
 	// Rate limit fields (0 = unlimited)
 	RateLimit5h *float64 `json:"rate_limit_5h"`
@@ -60,12 +62,26 @@ type UpdateAPIKeyRequest struct {
 	Quota             *float64  `json:"quota"`
 	ExpiresAt         *string   `json:"expires_at"`
 	ResetQuota        *bool     `json:"reset_quota"`
+	ConcurrencyLimit  json.RawMessage `json:"concurrency_limit,omitempty"`
 
 	// Rate limit fields (nil = no change, 0 = unlimited)
 	RateLimit5h         *float64 `json:"rate_limit_5h"`
 	RateLimit1d         *float64 `json:"rate_limit_1d"`
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
 	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"`
+}
+
+// RawMessage preserves the distinction between an omitted limit and JSON null.
+func parseConcurrencyLimit(raw json.RawMessage) (*int, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(string(raw), 10, 32)
+	if err != nil || n < 0 {
+		return nil, errors.New("concurrency_limit must be an integer between 0 and 2147483647")
+	}
+	limit := int(n)
+	return &limit, nil
 }
 
 func validAPIKeyLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
@@ -200,6 +216,12 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		return
 	}
 
+	limit, err := parseConcurrencyLimit(req.ConcurrencyLimit)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+
 	svcReq := service.CreateAPIKeyRequest{
 		Name:              req.Name,
 		GroupID:           req.GroupID,
@@ -209,6 +231,9 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		IPWhitelist:       req.IPWhitelist,
 		IPBlacklist:       req.IPBlacklist,
 		ExpiresInDays:     req.ExpiresInDays,
+	}
+	if limit != nil {
+		svcReq.ConcurrencyLimit = *limit
 	}
 	if req.Quota != nil {
 		svcReq.Quota = *req.Quota
@@ -257,12 +282,19 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 		return
 	}
 
+	limit, err := parseConcurrencyLimit(req.ConcurrencyLimit)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+
 	svcReq := service.UpdateAPIKeyRequest{
 		RoutingMode:         req.RoutingMode,
 		AutoRouteGroupIDs:   req.AutoRouteGroupIDs,
 		IPWhitelist:         req.IPWhitelist,
 		IPBlacklist:         req.IPBlacklist,
 		Quota:               req.Quota,
+		ConcurrencyLimit:    limit,
 		ResetQuota:          req.ResetQuota,
 		RateLimit5h:         req.RateLimit5h,
 		RateLimit1d:         req.RateLimit1d,

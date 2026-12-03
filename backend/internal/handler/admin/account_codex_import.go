@@ -116,6 +116,10 @@ type codexAccountIndex struct {
 }
 
 func (h *AccountHandler) ImportCodexSession(c *gin.Context) {
+	if err := service.CheckOAuthImportAccess(c.Request.Context()); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	var req CodexSessionImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
@@ -141,6 +145,13 @@ func (h *AccountHandler) ImportCodexSession(c *gin.Context) {
 		response.BadRequest(c, "load_factor must be <= 10000")
 		return
 	}
+
+	if err := service.ValidateOAuthImportMaterial(req.CredentialExtras, req.Extra); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	service.DropOAuthImportMarkers(req.CredentialExtras)
+	service.DropOAuthImportMarkers(req.Extra)
 
 	entries, err := parseCodexSessionImportEntries(req)
 	if err != nil {
@@ -328,7 +339,12 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 			continue
 		}
 
-		account, createErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+		if existing != nil {
+			result.Skipped++
+			result.Items = append(result.Items, CodexSessionImportItem{Index: entry.Index, Name: accountName, Action: "skipped", AccountID: existing.ID})
+			continue
+		}
+		account, isNew, createErr := h.createImportedOAuth(ctx, &service.CreateAccountInput{
 			Name:                  accountName,
 			Notes:                 req.Notes,
 			Platform:              service.PlatformOpenAI,
@@ -345,7 +361,7 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 			AutoPauseOnExpired:    autoPauseOnExpired,
 			SkipDefaultGroupBind:  skipDefaultGroupBind,
 			SkipMixedChannelCheck: skipMixedChannelCheck,
-		})
+		}, service.OAuthImportJSON)
 		if createErr != nil {
 			result.Failed++
 			result.Items = append(result.Items, CodexSessionImportItem{
@@ -361,19 +377,19 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 			})
 			continue
 		}
-		if account != nil {
-			index.Add(*account)
-		}
-		result.Created++
-		accountID := int64(0)
-		if account != nil {
-			accountID = account.ID
+		index.Add(*account)
+		action := "created"
+		if isNew {
+			result.Created++
+		} else {
+			action = "skipped"
+			result.Skipped++
 		}
 		result.Items = append(result.Items, CodexSessionImportItem{
 			Index:     entry.Index,
 			Name:      accountName,
-			Action:    "created",
-			AccountID: accountID,
+			Action:    action,
+			AccountID: account.ID,
 		})
 	}
 

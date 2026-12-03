@@ -120,6 +120,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 
 	stateStore := s.getOpenAIWSStateStore()
 	groupID := getOpenAIGroupIDFromContext(c)
+	ctx = withQualityConsumerGroup(ctx, c)
 	sessionHash := s.GenerateSessionHash(c, nil)
 	if sessionHash == "" {
 		var legacySessionHash string
@@ -220,6 +221,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		}(),
 	})
 	if err != nil {
+		if status := openAIWSDialContextRejectionStatus(err); status != 0 {
+			writeContextRejection(c, status, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		var agentDialErr *openAIWSDialError
 		if s.isAgentIdentityAccount(ctx, account) && errors.As(err, &agentDialErr) && isAgentIdentityTaskInvalidWSDialError(agentDialErr) && agentTaskRecoveryTried != nil && !*agentTaskRecoveryTried {
 			*agentTaskRecoveryTried = true
@@ -340,9 +345,18 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		stateStore,
 		groupID,
 	); err != nil {
+		var rejection openAIWSPrewarmContextRejection
+		if errors.As(err, &rejection) {
+			writeContextRejection(c, int(rejection), "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		return nil, err
 	}
 
+	wireModel, _ := payload["model"].(string)
+	if err := s.qualityGuard.wsRoute(ctx, account, wireModel); err != nil {
+		return nil, err
+	}
 	requestmeta.RecordAttempt(ctx)
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
@@ -608,11 +622,18 @@ readLoop:
 			setOpsUpstreamError(c, 0, sanitizeUpstreamErrorMessage(readErr.Error()), "")
 			return nil, fmt.Errorf("openai ws read event: %w", readErr)
 		}
+		eventType, eventResponseID, responseField := parseOpenAIWSEventEnvelope(message)
+		if status := openAIWSContextRejectionStatus(eventType, message); status != 0 {
+			if !clientDisconnected {
+				writeContextRejection(c, status, "responses")
+			}
+			return nil, ErrUpstreamContextRejection
+		}
 		if normalized, changed := normalizeCompletedImageGenerationStatus(message); changed {
 			message = normalized
+			eventType, eventResponseID, responseField = parseOpenAIWSEventEnvelope(message)
 		}
 
-		eventType, eventResponseID, responseField := parseOpenAIWSEventEnvelope(message)
 		if eventType == "" {
 			continue
 		}

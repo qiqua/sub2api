@@ -456,6 +456,7 @@ func (h *UserHandler) GetUserAPIKeys(c *gin.Context) {
 		return
 	}
 
+	service.FillAPIKeyListStats(c.Request.Context(), h.concurrencyService, keys)
 	out := make([]dto.APIKey, 0, len(keys))
 	for i := range keys {
 		out = append(out, *dto.APIKeyFromService(&keys[i]))

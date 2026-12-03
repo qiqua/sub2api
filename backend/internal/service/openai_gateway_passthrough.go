@@ -428,26 +428,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			resp.Body = &openAIRequestContextReadCloser{ReadCloser: resp.Body, cleanup: headerGuard.close}
 		}
 		if resp.StatusCode >= 400 {
-			// Peek only to identify an invalid task. Restore the body so the existing
-			// passthrough error handling sees the same response after recovery fails.
+			// Read once before considering any request repair or account retry.
 			probeBody := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
-			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
-			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
-				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
-			} else if changed && rejectedFieldRetryState.Allow(retryBody) {
-				body = retryBody
-				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying passthrough request after %s (account: %s)", reason, account.Name)
-				continue
-			}
-			if !agentTaskRecoveryTried && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, probeBody) {
-				agentTaskRecoveryTried = true
-				expectedTaskID := account.GetCredential("task_id")
-				if recoveryErr := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); recoveryErr != nil {
-					return nil, fmt.Errorf("agent identity task recovery failed: %w", recoveryErr)
-				}
-				continue
-			}
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(probeBody)))
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, probeBody, compactModelFallbackRetried,
@@ -463,6 +446,26 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					"[OpenAI passthrough] Retrying explicit compact request once with fallback model (account: %s, from: %s, to: %s, upstream_code: %s)",
 					account.Name, fromModel, fallbackModel, extractUpstreamErrorCode(probeBody),
 				)
+				continue
+			}
+			if IsUpstreamContextRejection(resp.StatusCode, probeBody) {
+				writeContextRejection(c, resp.StatusCode, "responses")
+				return nil, ErrUpstreamContextRejection
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
+			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
+				return nil, fmt.Errorf("normalize passthrough rejected Responses field retry body: %w", retryErr)
+			} else if changed && rejectedFieldRetryState.Allow(retryBody) {
+				body = retryBody
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying passthrough request after %s (account: %s)", reason, account.Name)
+				continue
+			}
+			if !agentTaskRecoveryTried && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, probeBody) {
+				agentTaskRecoveryTried = true
+				expectedTaskID := account.GetCredential("task_id")
+				if recoveryErr := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); recoveryErr != nil {
+					return nil, fmt.Errorf("agent identity task recovery failed: %w", recoveryErr)
+				}
 				continue
 			}
 
@@ -503,6 +506,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				}
 				if signal, ok := asOpenAICompactFallbackSignal(handleErr); ok {
 					_ = resp.Body.Close()
+					if signal.contextStatus != 0 {
+						writeContextRejection(c, signal.contextStatus, "responses")
+						return nil, ErrUpstreamContextRejection
+					}
 					compactResp, compactBody := openAICompactFallbackErrorResponse(resp, signal)
 					if shouldFailoverOpenAIPassthroughResponse(account, compactResp.StatusCode, compactBody) {
 						return nil, s.handleFailoverErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
@@ -530,6 +537,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				}
 				if signal, ok := asOpenAICompactFallbackSignal(handleErr); ok {
 					_ = resp.Body.Close()
+					if signal.contextStatus != 0 {
+						writeContextRejection(c, signal.contextStatus, "responses")
+						return nil, ErrUpstreamContextRejection
+					}
 					compactResp, compactBody := openAICompactFallbackErrorResponse(resp, signal)
 					if shouldFailoverOpenAIPassthroughResponse(account, compactResp.StatusCode, compactBody) {
 						return nil, s.handleFailoverErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
@@ -622,6 +633,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 
 	// DeepSeek / Kimi 原生 Responses 端点为无状态实现（见 normalizeDeepSeekResponsesRequestBody）。
 	body = normalizeDeepSeekResponsesRequestBody(account, body)
+	ctx = s.oauth429.withWireModel(ctx, body)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -788,7 +800,7 @@ func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, r
 	if hit, _, _ := detectOpenAICyberPolicy(responseBody); hit {
 		return false
 	}
-	if isOpenAIContextWindowError("", responseBody) {
+	if IsUpstreamContextRejection(statusCode, responseBody) || isOpenAIModelContext413(statusCode, responseBody) {
 		return false
 	}
 	if isOpenAIHTTPUpstreamAccessStateError(statusCode, "", responseBody) {
@@ -1210,7 +1222,7 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 			upstreamMsg,
 			openAIUpstreamClientErrorFallbackMessage,
 		)
-	} else if isOpenAIContextWindowError(upstreamMsg, body) && upstreamMsg != "" {
+	} else if isOpenAIModelContext413(resp.StatusCode, body) && upstreamMsg != "" {
 		writeOpenAIPassthroughStructuredErrorEnvelope(
 			c,
 			resp.StatusCode,
@@ -1636,7 +1648,7 @@ var openAIStreamErrorStatusPaths = []string{
 }
 
 func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
-	if isOpenAIContextWindowError(message, payload) {
+	if isContextRejectionEvent(payload) {
 		return http.StatusBadRequest
 	}
 
@@ -1853,7 +1865,7 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
-	if isOpenAIContextWindowError(message, payload) {
+	if isContextRejectionEvent(payload) {
 		return false
 	}
 	if isOpenAIUpstreamAccessStateError(message, payload) {
@@ -1905,7 +1917,7 @@ func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
-	if isOpenAIContextWindowError(message, payload) {
+	if isContextRejectionEvent(payload) {
 		return false
 	}
 	if isOpenAIUpstreamAccessStateError(message, payload) {
@@ -2498,6 +2510,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 			dataBytes := []byte(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			if rawEventType == "response.failed" || rawEventType == "error" {
+				if status := contextRejectionEventStatus(dataBytes, rawEventType); status != 0 {
+					s.parseSSEUsageBytesWithType(dataBytes, rawEventType, usage)
+					stopKeepalive()
+					return resultWithUsage(), compactOrWriteContextRejection(c, status, dataBytes)
+				}
+			}
 			observer.ObserveOpenAI(dataBytes, rawEventType)
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
@@ -2640,11 +2659,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
 			}
 			imageCounter.AddSSEData(dataBytes)
-			if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(
-				dataBytes,
-				eventType,
-				openAIStreamClientOutputStarted(c, clientOutputStarted),
-			); sanitized {
+			if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(dataBytes, eventType); sanitized {
 				dataBytes = sanitizedData
 				trimmedData = strings.TrimSpace(string(sanitizedData))
 				line = "data: " + string(sanitizedData)
@@ -2904,6 +2919,9 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 	bodyText := string(body)
 	terminalType, terminalPayload, terminalOK := extractOpenAISSETerminalEvent(bodyText)
 	if terminalOK && (terminalType == "response.failed" || terminalType == "error") {
+		if status := contextRejectionEventStatus(terminalPayload); status != 0 {
+			return nil, compactOrWriteContextRejection(c, status, terminalPayload)
+		}
 		msg := extractOpenAISSEErrorMessage(terminalPayload)
 		if msg == "" {
 			msg = "Upstream compact response failed"

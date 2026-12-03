@@ -582,6 +582,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 		if err != nil {
+			if errors.Is(err, errAccountQualityHeld) {
+				return nil, err
+			}
 			if turn == 1 {
 				return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
 			}
@@ -596,8 +599,17 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			break
 		}
 
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, openAIWSHTTPBridgeErrorBodyLimitBytes))
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, openAIWSHTTPBridgeErrorBodyLimitBytes+1))
 		_ = resp.Body.Close()
+		short := len(respBody) <= openAIWSHTTPBridgeErrorBodyLimitBytes && int64(len(respBody)) < resp.ContentLength
+		if readErr != nil || short {
+			// A read error can follow an apparently valid JSON prefix. Do not
+			// pass that prefix to the downstream failover or cooldown classifiers.
+			respBody = nil
+		}
+		if IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			return nil, writeOpenAIWSContextRejection(c, resp.StatusCode, nil, "", originalModel, 0, writeClientMessage)
+		}
 		markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil)
 		if resp.StatusCode == http.StatusBadRequest &&
 			extractUpstreamErrorCode(respBody) == openAIWSFallbackReasonInvalidEncryptedContent {
@@ -787,6 +799,13 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			continue
 		}
 
+		raw := []byte(data)
+		if status := openAIWSContextRejectionStatus(effectiveOpenAISSEEventType(raw, pendingSSEEventType), raw); status != 0 {
+			if clientDisconnected {
+				return resultWithUsage(), ErrUpstreamContextRejection
+			}
+			return nil, writeOpenAIWSContextRejection(c, status, raw, responseID, originalModel, createdAtStamper.Value(), writeClientMessage)
+		}
 		upstreamMessage := []byte(openAICompatPayloadWithEventType(trimmedData, pendingSSEEventType))
 		if normalized, changed := normalizeCompletedImageGenerationStatus(upstreamMessage); changed {
 			upstreamMessage = normalized

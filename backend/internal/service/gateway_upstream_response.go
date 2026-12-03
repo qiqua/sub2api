@@ -373,6 +373,11 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 			account.ID, account.Name, resp.StatusCode, readErr)
 	}
 
+	if readErr == nil && (resp.ContentLength <= 0 || int64(len(body)) == resp.ContentLength) && IsUpstreamContextRejection(resp.StatusCode, body) {
+		writeContextRejection(c, resp.StatusCode, "messages")
+		return nil, ErrUpstreamContextRejection
+	}
+
 	// 调试日志：打印上游错误响应
 	logger.LegacyPrintf("service.gateway", "[Forward] Upstream error (non-retryable): Account=%d(%s) Status=%d RequestID=%s Body=%s",
 		account.ID, account.Name, resp.StatusCode, resp.Header.Get("x-request-id"), truncateString(string(body), 1000))
@@ -927,6 +932,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
+		if (eventName == "error" || (eventName == "" && gjson.Get(dataLine, "type").Str == "error")) && contextRejectionEventStatus([]byte(dataLine), eventName) != 0 {
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, "", nil, ErrUpstreamContextRejection
+		}
 		if eventName == "error" {
 			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
 		}

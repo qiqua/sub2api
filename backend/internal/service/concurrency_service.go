@@ -418,6 +418,13 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 // applying key-level concurrency limits. It is fail-open: Redis errors are
 // logged and return a no-op release function.
 func (s *ConcurrencyService) TrackAPIKeySlot(ctx context.Context, apiKeyID int64) func() {
+	if lease := apiKeyAdmissionFromContext(ctx); lease != nil && lease.keyID == apiKeyID {
+		return func() {}
+	}
+	return s.trackAPIKeySlot(ctx, apiKeyID, generateRequestID())
+}
+
+func (s *ConcurrencyService) trackAPIKeySlot(ctx context.Context, apiKeyID int64, requestID string) func() {
 	if s == nil || s.cache == nil || apiKeyID <= 0 {
 		return func() {}
 	}
@@ -426,7 +433,6 @@ func (s *ConcurrencyService) TrackAPIKeySlot(ctx context.Context, apiKeyID int64
 		return func() {}
 	}
 
-	requestID := generateRequestID()
 	baseCtx := context.Background()
 	if ctx != nil {
 		baseCtx = context.WithoutCancel(ctx)

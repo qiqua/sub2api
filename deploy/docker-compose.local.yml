@@ -127,6 +127,13 @@ services:
       # Common values: Asia/Shanghai, America/New_York, Europe/London, UTC
       # =======================================================================
       - TZ=${TZ:-Asia/Shanghai}
+      - SUB2API_BPS_HEALTH_URL=${SUB2API_BPS_HEALTH_URL:-}
+      - OPENAI_EXCEL_OAUTH_CLIENT_ID
+      - OPENAI_EXCEL_OAUTH_CLIENT_SECRET
+      - OPENAI_EXCEL_OAUTH_REDIRECT_URI
+      - OPENAI_EXCEL_OAUTH_AUDIENCE
+      - OPENAI_EXCEL_OAUTH_BPS_SCOPE
+      - OPENAI_EXCEL_OAUTH_SEARCH_SCOPE
 
       # =======================================================================
       # Gemini OAuth Configuration (for Gemini accounts)
@@ -164,6 +171,9 @@ services:
       # =======================================================================
       # Gateway Upstream, Scheduling & Image Configuration
       # =======================================================================
+      # When unset, use the API key queue settings from config.yaml or backend defaults.
+      - GATEWAY_API_KEY_QUEUE_MAX_WAITING
+      - GATEWAY_API_KEY_QUEUE_TIMEOUT_SECONDS
       # Gateway values come from Compose .env or the shell.
       # Fallbacks mirror Sub2API backend defaults so omitted values preserve behavior.
       - GATEWAY_FORCE_CODEX_CLI=${GATEWAY_FORCE_CODEX_CLI:-false}

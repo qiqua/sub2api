@@ -562,9 +562,15 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 	c.Writer.Header().Set("X-Accel-Buffering", "no")
 	c.Writer.Flush()
 
-	// Create Claude Code style payload (same for all account types)
-	payload, err := createTestPayload(testModelID)
-	if err != nil {
+	// Create Claude Code style payload. Pelican tests use their explicit prompt; the legacy probe keeps its default payload.
+	var payload map[string]any
+	var payloadErr error
+	if prompt, ok := pelicanPromptFromContext(c); ok {
+		payload, payloadErr = createPelicanClaudeTestPayload(testModelID, prompt)
+	} else {
+		payload, payloadErr = createTestPayload(testModelID)
+	}
+	if payloadErr != nil {
 		return s.sendErrorAndEnd(c, "Failed to create test payload")
 	}
 	payloadBytes, _ := json.Marshal(payload)
@@ -3291,6 +3297,7 @@ func (s *AccountTestService) testOpenAIImageOAuth(c *gin.Context, ctx context.Co
 }
 
 func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
+	recordPelicanTestEvent(c, event)
 	if event.Type == "test_complete" {
 		if suppress, ok := c.Get(accountTestSuppressCompletionContextKey); ok {
 			if suppressCompletion, _ := suppress.(bool); suppressCompletion {

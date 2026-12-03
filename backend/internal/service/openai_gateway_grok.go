@@ -120,6 +120,11 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		if err != nil {
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 		}
+		if resp.StatusCode >= 400 && peekUpstreamContextRejection(resp) {
+			_ = resp.Body.Close()
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 
 		// xAI can reject encrypted reasoning or a compaction blob copied from a
 		// different decoder/cache context. Retry once on the same account after

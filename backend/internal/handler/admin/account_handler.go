@@ -51,6 +51,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 type AccountHandler struct {
 	claudeResetCredits      claudeResetReader
 	adminService            service.AdminService
+	oauthImportConfig        service.OAuthImportConfigRepository
 	oauthService            *service.OAuthService
 	openaiOAuthService      *service.OpenAIOAuthService
 	geminiOAuthService      *service.GeminiOAuthService
@@ -1310,6 +1311,13 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	opts := service.AccountTestOptions{
 		ImageDataURL: req.ImageDataURL,
 		AudioDataURL: req.AudioDataURL,
+	}
+
+	if req.Mode == "pelican" {
+		if err := h.accountTestService.TestPelicanAccountConnection(c, accountID, req.ModelID, req.Prompt, ""); err != nil {
+			return
+		}
+		return
 	}
 
 	// Use AccountTestService to test the account with SSE streaming

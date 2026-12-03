@@ -53,6 +53,8 @@ type APIKey struct {
 	User                *User
 	Group               *Group
 	CurrentConcurrency  int
+	ConcurrencyLimit    int
+	WaitingCount        *int // List statistic. Nil when no queue measurement is available.
 
 	// Quota fields
 	Quota     float64    // Quota limit in USD (0 = unlimited)

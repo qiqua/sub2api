@@ -21,6 +21,9 @@ const (
 	OpsUpstreamErrorDetailKey  = "ops_upstream_error_detail"
 	OpsUpstreamErrorsKey       = "ops_upstream_errors"
 	OpsUpstreamModelKey        = "ops_upstream_model"
+	// Set by the renderer after it classifies a complete upstream error.
+	OpsContextRejectionKey = "ops_context_rejection"
+	OpsContextLimitType    = "context_limit"
 
 	// Optional stage latencies (milliseconds) for troubleshooting and alerting.
 	OpsAuthLatencyMsKey      = "ops_auth_latency_ms"
@@ -207,6 +210,7 @@ type OpsStreamError struct {
 	UpstreamMessage string
 	UpstreamDetail  string
 	UpstreamErrors  []*OpsUpstreamErrorEvent
+	ContextRejection bool // Renderer decision for this turn, captured with UpstreamStatus.
 	// RequestScoped 表示该带内失败是请求级结果（如上游内容策略截停），与本请求此前的
 	// 上游尝试无关：分类不受上游错误上下文影响、不快照也不落库上游归因、不继承透传规则的
 	// skip_monitoring，按业务限制计，落库状态取 IntendedStatus 以便进入错误列表。
@@ -223,6 +227,7 @@ func BeginOpsStreamTurn(c *gin.Context, turn int) {
 		return
 	}
 	c.Set(OpsStreamTurnKey, turn)
+	c.Set(OpsContextRejectionKey, false)
 	// Rule and attempt state is turn-scoped on a long-lived WS connection.
 	c.Set(OpsSkipPassthroughKey, false)
 	c.Set(OpsUpstreamErrorsKey, []*OpsUpstreamErrorEvent{})
@@ -272,6 +277,7 @@ func markOpsStreamError(c *gin.Context, streamErr OpsStreamError) {
 	streamErr.ErrType = strings.TrimSpace(streamErr.ErrType)
 	streamErr.Code = strings.TrimSpace(streamErr.Code)
 	streamErr.Message = strings.TrimSpace(streamErr.Message)
+	streamErr.ContextRejection = streamErr.RequestScoped && streamErr.Code == "context_length_exceeded" && c.GetBool(OpsContextRejectionKey)
 	if !streamErr.RequestScoped {
 		streamErr.SkipMonitoring = currentOpsFailureSkipMonitoring(c)
 	}
@@ -314,7 +320,7 @@ func snapshotOpsStreamErrorContext(c *gin.Context, streamErr *OpsStreamError) {
 		streamErr.UpstreamModel, _ = value.(string)
 		streamErr.UpstreamModel = strings.TrimSpace(streamErr.UpstreamModel)
 	}
-	if streamErr.RequestScoped {
+	if streamErr.RequestScoped && !streamErr.ContextRejection {
 		return
 	}
 	if value, ok := c.Get(OpsUpstreamStatusCodeKey); ok {
@@ -324,6 +330,9 @@ func snapshotOpsStreamErrorContext(c *gin.Context, streamErr *OpsStreamError) {
 		case int64:
 			streamErr.UpstreamStatus = int(status)
 		}
+	}
+	if streamErr.RequestScoped {
+		return
 	}
 	if value, ok := c.Get(OpsUpstreamErrorMessageKey); ok {
 		streamErr.UpstreamMessage, _ = value.(string)

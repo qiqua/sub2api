@@ -150,23 +150,27 @@ func (s *ChannelMonitorV2Aggregator) loop() {
 	for {
 		interval := time.Minute
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if !s.passiveAggregationAllowed(ctx) {
+		runtime := s.monitorRuntime(ctx)
+		if !runtime.PassiveAggregationAllowed() {
 			cancel()
 			if !s.wait(interval) {
 				return
 			}
 			continue
 		}
-		if cfg, err := s.repo.GetConfig(ctx); err == nil {
-			if !cfg.Enabled {
-				cancel()
-				if !s.wait(interval) {
-					return
+		// V3 needs minute-fresh traffic even when the old V2 summary is disabled.
+		if !runtime.V3Active() {
+			if cfg, err := s.repo.GetConfig(ctx); err == nil {
+				if !cfg.Enabled {
+					cancel()
+					if !s.wait(interval) {
+						return
+					}
+					continue
 				}
-				continue
-			}
-			if cfg.RefreshIntervalSeconds > 0 {
-				interval = time.Duration(cfg.RefreshIntervalSeconds) * time.Second
+				if cfg.RefreshIntervalSeconds > 0 {
+					interval = time.Duration(cfg.RefreshIntervalSeconds) * time.Second
+				}
 			}
 		}
 		cancel()
@@ -185,12 +189,11 @@ func (s *ChannelMonitorV2Aggregator) loop() {
 	}
 }
 
-func (s *ChannelMonitorV2Aggregator) passiveAggregationAllowed(ctx context.Context) bool {
+func (s *ChannelMonitorV2Aggregator) monitorRuntime(ctx context.Context) ChannelMonitorRuntime {
 	if s == nil || s.settings == nil {
-		// Fail closed without settings: do not aggregate under ambiguous mode.
-		return false
+		return ChannelMonitorRuntime{}
 	}
-	return s.settings.GetChannelMonitorRuntime(ctx).PassiveAggregationAllowed()
+	return s.settings.GetChannelMonitorRuntime(ctx)
 }
 
 func (s *ChannelMonitorV2Aggregator) wait(interval time.Duration) bool {

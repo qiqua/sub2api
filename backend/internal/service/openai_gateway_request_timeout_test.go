@@ -32,8 +32,8 @@ func TestShouldFailoverOpenAIUpstreamResponse_RequestTimeout(t *testing.T) {
 		{"not_found", http.StatusNotFound, `{"error":{"message":"Not found"}}`, false},
 		{"unprocessable_entity", http.StatusUnprocessableEntity, `{"error":{"message":"Invalid request"}}`, false},
 		{"cyber_policy", http.StatusRequestTimeout, `{"error":{"code":"cyber_policy","message":"blocked"}}`, false},
-		{"context_length", http.StatusRequestTimeout, `{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}`, false},
-		{"context_window", http.StatusRequestTimeout, `{"error":{"message":"Input exceeds the context window"}}`, false},
+		{"context_length", http.StatusRequestTimeout, `{"error":{"code":"context_length_exceeded","message":"Maximum context length exceeded"}}`, true},
+		{"context_window", http.StatusRequestTimeout, `{"error":{"message":"Input exceeds the context window"}}`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

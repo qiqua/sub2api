@@ -100,6 +100,8 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		CreatedAt:          k.CreatedAt,
 		UpdatedAt:          k.UpdatedAt,
 		CurrentConcurrency: k.CurrentConcurrency,
+		ConcurrencyLimit:   k.ConcurrencyLimit,
+		WaitingCount:       k.WaitingCount,
 		RateLimit5h:        k.RateLimit5h,
 		RateLimit1d:        k.RateLimit1d,
 		RateLimit7d:        k.RateLimit7d,

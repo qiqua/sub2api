@@ -531,6 +531,10 @@ WHERE created_at >= $1 AND created_at < $2
 	return duration, ttft, nil
 }
 
+// OpsHTTPAccuracyStatusSQL applies to HTTP health facts. Keep both statuses in
+// the raw Ops log so a proxy's request-size limit remains diagnosable.
+const OpsHTTPAccuracyStatusSQL = `COALESCE(NULLIF(upstream_status_code, 0), status_code, 0) <> 413`
+
 func (c *OpsMetricsCollector) queryErrorCounts(ctx context.Context, start, end time.Time) (
 	errorTotal int64,
 	businessLimited int64,
@@ -550,7 +554,7 @@ SELECT
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 529), 0) AS upstream_529
 FROM ops_error_logs
 WHERE created_at >= $1 AND created_at < $2
-  AND is_count_tokens = FALSE`
+  AND is_count_tokens = FALSE AND ` + OpsHTTPAccuracyStatusSQL
 
 	if err := c.db.QueryRowContext(ctx, q, start, end).Scan(
 		&errorTotal,

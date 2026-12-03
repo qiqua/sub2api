@@ -43,6 +43,8 @@ type OpenAIGatewayHandler struct {
 	gatewayService             *service.OpenAIGatewayService
 	billingCacheService        *service.BillingCacheService
 	apiKeyService              *service.APIKeyService
+	subscriptionService        *service.SubscriptionService
+	settingService             *service.SettingService
 	apiKeyAutoRouter           *service.APIKeyAutoRouter
 	usageRecordWorkerPool      *service.UsageRecordWorkerPool
 	errorPassthroughService    *service.ErrorPassthroughService
@@ -2759,6 +2761,41 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 与 HTTP 准入一致：帧内重复 model 键/大小写变体可能被上游按末值绑定，
 	// 全部候选值逐一校验，任一未命中即拒绝。
 	firstModelCandidates := requestmodel.FromBodyCandidates("", "application/json", firstMessage)
+	controlCtx, cancelControl := context.WithCancelCause(ctx)
+	defer cancelControl(nil)
+	keyAdmission := openAIWSKeyAdmission{h: h, primary: apiKey, lastLimit: apiKey.ConcurrencyLimit, cancel: cancelControl}
+	defer keyAdmission.release()
+	ctx = pkghttputil.WithRequiredUpstreamCancellationWhen(controlCtx, keyAdmission.hard.Load)
+	c.Request = c.Request.WithContext(ctx)
+	aclIP := ip.GetSecurityClientIP(c, h.cfg.TrustForwardedIPForAPIKeyACL())
+	primarySubscription, _ := middleware2.GetSubscriptionFromContext(c)
+	admitPrimary := func(workCtx context.Context, model string, candidates []string, image bool) (*service.APIKey, *service.UserSubscription, error) {
+		fresh, grantErr := keyAdmission.enter(workCtx)
+		if grantErr != nil || fresh == nil {
+			return nil, nil, grantErr
+		}
+		sub, authErr := h.authorizeOpenAIWSTurnPrimary(workCtx, keyAdmission.primary, fresh, primarySubscription, aclIP, model, candidates, image)
+		return fresh, sub, authErr
+	}
+	firstImage := service.IsImageGenerationIntentForPlatformValidated("/v1/responses", reqModel, firstMessage, openAICompatibleRequestPlatform(ctx, apiKey))
+	fresh, primarySub, grantErr := admitPrimary(ctx, reqModel, firstModelCandidates, firstImage)
+	if grantErr != nil {
+		closeOpenAIWSAdmission(wsConn, grantErr)
+		return
+	}
+	if fresh != nil {
+		apiKey = fresh
+		subject.Concurrency = fresh.User.Concurrency
+		c.Set(string(middleware2.ContextKeyAPIKey), fresh)
+		c.Set(string(middleware2.ContextKeyUser), subject)
+		if fresh.Group != nil {
+			ctx = context.WithValue(ctx, ctxkey.Group, fresh.Group)
+			c.Request = c.Request.WithContext(ctx)
+		}
+		if primarySub != nil {
+			c.Set(string(middleware2.ContextKeySubscription), primarySub)
+		}
+	}
 	if blocked := blockedModelAllowlistCandidate(apiKey.Group, firstModelCandidates); blocked != "" {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 		middleware2.MarkIngressRejected(c, middleware2.IngressRejectModelNotAllowed)
@@ -2902,10 +2939,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 必须尽早注册，确保任何 early return 都能释放已获取的并发槽位。
 	defer releaseTurnSlots()
 
-	userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlotForAPIKey(ctx, subject.UserID, subject.Concurrency, apiKey.ID)
+	userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlot(ctx, subject.UserID, subject.Concurrency)
 	if err != nil {
 		reqLog.Warn("openai.websocket_user_slot_acquire_failed", zap.Error(err))
-		closeOpenAIClientWS(wsConn, coderws.StatusInternalError, "failed to acquire user concurrency slot")
+		closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "failed to acquire user concurrency slot")
 		return
 	}
 	if !userAcquired {
@@ -2917,10 +2954,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		if currentUserRelease != nil {
 			return true
 		}
-		userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlotForAPIKey(ctx, subject.UserID, subject.Concurrency, apiKey.ID)
+		userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlot(ctx, subject.UserID, subject.Concurrency)
 		if err != nil {
 			reqLog.Warn("openai.websocket_user_slot_reacquire_failed", zap.Error(err))
-			closeOpenAIClientWS(wsConn, coderws.StatusInternalError, "failed to acquire user concurrency slot")
+			closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "failed to acquire user concurrency slot")
 			return false
 		}
 		if !userAcquired {
@@ -2932,6 +2969,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
+	turnSubscription := subscription
 	var pinnedRoute *openAIWSTurnBillingRoute
 	if service.NormalizeAPIKeyRoutingMode(authenticatedAPIKey.RoutingMode) == service.APIKeyRoutingModeAuto {
 		if h.apiKeyService == nil || h.apiKeyAutoRouter == nil || apiKey.GroupID == nil || apiKey.Group == nil {
@@ -2943,8 +2981,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			selectedKey:      apiKey,
 			subscription:     subscription,
 			simpleMode:       h.cfg != nil && h.cfg.RunMode == config.RunModeSimple,
-			clientIP:         ip.GetSecurityClientIP(c, h.cfg.TrustForwardedIPForAPIKeyACL()),
-			resolve:          h.apiKeyAutoRouter.Resolve,
+			clientIP: aclIP,
+			resolve: func(ctx context.Context, key *service.APIKey, model string, options ...service.APIKeyAutoRouteOption) (*service.Group, service.APIKeyAutoRouteDecision, error) {
+				group, decision, resolveErr := h.apiKeyAutoRouter.Resolve(ctx, key, model, options...)
+				turnSubscription = decision.Subscription
+				return group, decision, resolveErr
+			},
 		}
 	}
 	requestPlatform := openAICompatibleRequestPlatform(ctx, apiKey)
@@ -2973,10 +3015,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// the turn's RPM charge and only need the opt-in simple-mode window check.
 	checkTurnBilling := func(key *service.APIKey, newTurn bool) error {
 		checkKeyWindow := h.cfg != nil && h.cfg.RunMode == config.RunModeSimple && h.cfg.SimpleModeKeyRateLimitEnabled
-		if !checkKeyWindow && (!newTurn || pinnedRoute == nil) {
+		if !checkKeyWindow && (!newTurn || (pinnedRoute == nil && !keyAdmission.hard.Load())) {
 			return nil
 		}
-		if err := h.billingCacheService.CheckBillingEligibility(ctx, key.User, key, key.Group, subscription, service.QuotaPlatform(ctx, key)); err != nil {
+		if err := h.billingCacheService.CheckBillingEligibility(ctx, key.User, key, key.Group, turnSubscription, service.QuotaPlatform(ctx, key)); err != nil {
 			return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "billing check failed", err)
 		}
 		return nil
@@ -3001,6 +3043,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	attemptPublicModel := reqModel
 	attemptCandidates := firstModelCandidates
 	attemptImage := imagePermissionRequired
+	attemptCompact := service.HasCompactionTriggerInInput(firstMessage)
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
 		if account == nil || failoverErr == nil || failoverErr.StatusCode != http.StatusTooManyRequests || failoverErr.SameAccountRetryDeadline.IsZero() {
 			return false
@@ -3066,7 +3109,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 与 HTTP Responses 路径保持一致：生图意图请求要求账号支持 Responses API（#4417）。
 	// WSv2 传输本身已隐含 Responses 支持，此处为防御性对齐。
 	// 使用 IsExplicitImageGenerationIntent 排除被动 namespace 声明（#4476）。
-	requiredCapability := openAIResponsesRequiredCapability(imageIntent, requestPlatform)
+	requiredCapability := openAIResponsesRequiredCapabilityForRequest(imageIntent, attemptCompact && keyAdmission.hard.Load(), requestPlatform)
 
 	// 分组利润控制：WS 桥按连接装配定价上下文并装门（选号与抢槽共用该
 	// ctx）。连接内不重选号，但每个 turn 开始经 BeforeTurn 重新冻结 pricingAt
@@ -3090,7 +3133,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			failedAccountIDs,
 			requiredTransport,
 			requiredCapability,
-			false,
+			attemptCompact && keyAdmission.hard.Load(),
 			previousResponseCanMove,
 			!imageIntent,
 			requestPlatform,
@@ -3155,7 +3198,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			)
 			if err != nil {
 				reqLog.Warn("openai.websocket_account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
-				closeOpenAIClientWS(wsConn, coderws.StatusInternalError, "failed to acquire account concurrency slot")
+				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "failed to acquire account concurrency slot")
 				return
 			}
 			if !fastAcquired {
@@ -3246,18 +3289,32 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		// 已打开的连接生效。
 		var turnBillingAPIKeys openAIWSTurnBillingAPIKeys
 		refreshFixedKey := switchCount > 0
+		workCtx := ctx
 		revalidateTurn := func(turn int, model string, candidates []string, image bool) error {
+			fresh, sub, err := admitPrimary(workCtx, model, candidates, image)
+			if err != nil {
+				return err
+			}
 			key := apiKey
+			turnSubscription = subscription
+			if fresh != nil {
+				key = fresh
+				turnSubscription = sub
+				subject.Concurrency = fresh.User.Concurrency
+			}
 			if pinnedRoute != nil {
-				var err error
-				key, err = pinnedRoute.revalidate(ctx, h.apiKeyService.GetByKeyForReentry, model, candidates, image)
+				lookup := h.apiKeyService.GetByKeyForReentry
+				if fresh != nil {
+					lookup = func(context.Context, string) (*service.APIKey, error) { return fresh, nil }
+				}
+				key, err = pinnedRoute.revalidate(workCtx, lookup, model, candidates, image)
 				if err != nil {
 					return err
 				}
 				if key.Group.RequirePrivacySet && !account.IsPrivacySet() || key.Group.RequireOAuthOnly && account.Type == service.AccountTypeAPIKey {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "account permissions changed; please reconnect", nil)
 				}
-			} else if (turn > 1 || refreshFixedKey) && h.apiKeyService != nil {
+			} else if fresh == nil && (turn > 1 || refreshFixedKey) && h.apiKeyService != nil {
 				key = refreshOpenAIWSTurnBillingAPIKey(ctx, h.apiKeyService, apiKey)
 			}
 			if blocked := blockedModelAllowlistCandidate(key.Group, candidates); blocked != "" {
@@ -3267,6 +3324,26 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			}
 			if image && !service.GroupAllowsImageGeneration(key.Group) {
 				return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, service.ImageGenerationPermissionMessage(), nil)
+			}
+			if fresh != nil {
+				routeModel := model
+				if key.Group != nil && key.Group.Platform == service.PlatformComposite {
+					routeModel = wsRouteModel
+				}
+				mapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(workCtx, key.GroupID, routeModel)
+				mapped := openAIChannelForwardModel(mapping, routeModel)
+				latest := h.gatewayService.WSAccountForReentry(workCtx, key.GroupID, account.ID)
+				if latest == nil || latest.Type != account.Type || latest.GetMappedModel(mapped) != account.GetMappedModel(mapped) {
+					return openAIWSTurnAccessDenied(nil)
+				}
+				accountMaxConcurrency = latest.Concurrency
+				if err := authorizeOpenAIWSTurnAccount(key.Group, latest, requestPlatform, mapped, image, attemptCompact); err != nil {
+					return err
+				}
+				if !service.GroupAllowsImageGeneration(fresh.Group) && (service.IsImageGenerationIntentForPlatformValidated("/v1/responses", mapped, nil, requestPlatform) || service.IsImageGenerationIntentForPlatformValidated("/v1/responses", account.GetMappedModel(mapped), nil, requestPlatform)) {
+					return openAIWSTurnAccessDenied(nil)
+				}
+				c.Set(string(middleware2.ContextKeyAPIKey), key)
 			}
 			turnBillingAPIKeys.set(turn, key)
 			return nil
@@ -3336,11 +3413,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("websocket request payload declares field %.64q more than once", field), nil)
 				}
 				image := service.IsImageGenerationIntentForPlatformValidated("/v1/responses", model, payload, requestPlatform)
-				if image && (!service.GroupAllowsImageGeneration(authenticatedAPIKey.Group) || !service.GroupAllowsImageGeneration(apiKey.Group)) {
-					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, service.ImageGenerationPermissionMessage(), nil)
-				}
+				attemptCompact = service.HasCompactionTriggerInInput(payload)
+				// Unrestricted sockets retain the connect-time permission ceiling. A
+				// controlled grant checks both current groups in revalidateTurn.
 				if err := revalidateTurn(turn, model, candidates, image); err != nil {
 					return err
+				}
+				if !keyAdmission.hard.Load() && image && (!service.GroupAllowsImageGeneration(authenticatedAPIKey.Group) || !service.GroupAllowsImageGeneration(apiKey.Group)) {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, service.ImageGenerationPermissionMessage(), nil)
 				}
 				attemptPublicModel, attemptCandidates, attemptImage = model, candidates, image
 				if decision := h.checkSecurityAuditStage(c, reqLog, turnBillingAPIKeys.forTurn(turn, apiKey), subject, service.ContentModerationProtocolOpenAIResponses, model, payload, "subsequent_turn"); decision != nil && !decision.AllowNextStage {
@@ -3392,9 +3472,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// 防御式清理：避免异常路径下旧槽位覆盖导致泄漏。
 				releaseTurnSlots()
 				// 非首轮 turn 需要重新抢占并发槽位，避免长连接空闲占槽。
-				userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlotForAPIKey(ctx, subject.UserID, subject.Concurrency, apiKey.ID)
+				userReleaseFunc, userAcquired, err := h.concurrencyHelper.TryAcquireUserSlot(ctx, subject.UserID, subject.Concurrency)
 				if err != nil {
-					return service.NewOpenAIWSClientCloseError(coderws.StatusInternalError, "failed to acquire user concurrency slot", err)
+					return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "failed to acquire user concurrency slot", err)
 				}
 				if !userAcquired {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "too many concurrent requests, please retry later", nil)
@@ -3404,7 +3484,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					if userReleaseFunc != nil {
 						userReleaseFunc()
 					}
-					return service.NewOpenAIWSClientCloseError(coderws.StatusInternalError, "failed to acquire account concurrency slot", err)
+					return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "failed to acquire account concurrency slot", err)
 				}
 				if !accountAcquired {
 					if userReleaseFunc != nil {
@@ -3417,6 +3497,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return checkTurnBilling(turnBillingAPIKeys.forTurn(turn, apiKey), true)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				var retry *service.UpstreamFailoverError
+				if !errors.As(turnErr, &retry) {
+					keyAdmission.release()
+				}
 				turnStart := getTurnStart(turn)
 				cyberBlockBody := takeCyberTurnBody(turn)
 				// 每次 attempt 都清 cyber mark；failover 链结束前保留 recorded guard，
@@ -3448,7 +3532,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				turnUsageFields := turnMapping.ToUsageFields(turnRequestedModel, turnUpstreamModel)
 				cyberMarked := service.GetOpsCyberPolicy(c) != nil
 				turnBillingAPIKey := turnBillingAPIKeys.forTurn(turn, apiKey)
-				h.recordCyberPolicyIfMarked(c, turnBillingAPIKey, account, subscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, requestPayloadHash)
+				billedSubscription := turnSubscription
+				h.recordCyberPolicyIfMarked(c, turnBillingAPIKey, account, billedSubscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, requestPayloadHash)
 				cyberBlockedThisConn, cyberBlockPendingAfterFailover = advanceOpenAIWSCyberBlockState(
 					cyberBlockedThisConn,
 					cyberBlockPendingAfterFailover,
@@ -3501,7 +3586,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						APIKey:             turnBillingAPIKey,
 						User:               turnBillingAPIKey.User,
 						Account:            account,
-						Subscription:       subscription,
+						Subscription:       billedSubscription,
 						InboundEndpoint:    inboundEndpoint,
 						UpstreamEndpoint:   upstreamEndpoint,
 						UserAgent:          userAgent,
@@ -3548,7 +3633,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Account selection (including failover backoff) may have waited past
 			// a revocation. Check the pin immediately before handing off the frame.
 			if err := revalidateTurn(1, attemptPublicModel, attemptCandidates, attemptImage); err != nil {
-				closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "group access changed or could not be verified; please reconnect")
+				closeOpenAIWSAdmission(wsConn, err)
 				return
 			}
 			if pinnedRoute != nil {
@@ -3564,7 +3649,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			hooksInitialModel = attemptPublicModel
 			hooks.InitialRequestModel = attemptPublicModel
 			refreshFixedKey = true
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(ctx, c, wsConn, account, token, wsFirstMessage, hooks)
+			attemptHooks, disposeHooks := scopedOpenAIWSAdmissionHooks(hooks)
+			var cancelPending context.CancelFunc
+			workCtx, cancelPending = context.WithCancel(ctx)
+			attemptHooks.CancelPendingAdmission = cancelPending
+			err := h.gatewayService.ProxyResponsesWebSocketFromClient(ctx, c, wsConn, account, token, wsFirstMessage, attemptHooks)
+			cancelPending()
+			disposeHooks()
+			workCtx = ctx
+			if errors.Is(context.Cause(ctx), service.ErrAPIKeyAdmissionLeaseLost) {
+				closeOpenAIWSAdmission(wsConn, wsCapacityError(context.Cause(ctx)))
+				return
+			}
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
 				return
@@ -3574,12 +3670,25 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				reqLog.Info("openai.websocket_ingress_preempted", zap.Int64("account_id", account.ID))
 				return
 			}
+			if errors.Is(err, service.ErrUpstreamContextRejection) {
+				closeOpenAIClientWS(wsConn, coderws.StatusNormalClosure, "")
+				return
+			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				retryPayload, retryCurrentTurn := service.OpenAIWSCurrentTurnRetryPayload(err)
 				nextAttemptMessage, retrySafe := openAIWSNextAttemptMessage(wsAttemptMessage, retryPayload, retryCurrentTurn)
 				if !retrySafe {
 					closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
+					return
+				}
+				// A later turn can be acquired from the attempt's cancellable wait
+				// context. Re-enter before failover touches any other resource.
+				if keyAdmission.lease != nil && keyAdmission.lease.Context().Err() != nil {
+					keyAdmission.release()
+				}
+				if err := revalidateTurn(1, attemptPublicModel, attemptCandidates, attemptImage); err != nil {
+					closeOpenAIWSAdmission(wsConn, err)
 					return
 				}
 				wsAttemptMessage = nextAttemptMessage
@@ -3593,7 +3702,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					wsForwardModel = openAIChannelForwardModel(channelMappingWS, routeModel)
 					imageIntent = service.IsExplicitImageGenerationIntent("/v1/responses", attemptPublicModel, nextAttemptMessage)
 					attemptImage = attemptImage || service.IsImageGenerationIntentForPlatformValidated("/v1/responses", attemptPublicModel, nextAttemptMessage, requestPlatform)
-					requiredCapability = openAIResponsesRequiredCapability(imageIntent, requestPlatform)
+					requiredCapability = openAIResponsesRequiredCapabilityForRequest(imageIntent, attemptCompact && keyAdmission.hard.Load(), requestPlatform)
 					reqLog.Warn("openai.websocket_current_turn_failover_retry",
 						zap.Int64("account_id", account.ID),
 						zap.Int("upstream_status", failoverErr.StatusCode),

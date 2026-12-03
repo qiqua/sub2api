@@ -849,6 +849,7 @@ func (s *GatewayService) TempUnscheduleRetryableError(ctx context.Context, accou
 // GatewayService handles API gateway operations
 type GatewayService struct {
 	accountRepo           AccountRepository
+	qualityGuard          *accountQualityRouteGuard
 	groupRepo             GroupRepository
 	usageLogRepo          UsageLogRepository
 	usageBillingRepo      UsageBillingRepository
@@ -938,7 +939,8 @@ func NewGatewayService(
 		rateLimitService:      rateLimitService,
 		billingCacheService:   billingCacheService,
 		identityService:       identityService,
-		httpUpstream:          httpUpstream,
+		qualityGuard:          &accountQualityRouteGuard{accountRepo},
+		httpUpstream:          qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
 		deferredService:       deferredService,
 		claudeTokenProvider:   claudeTokenProvider,
 		sessionLimitCache:     sessionLimitCache,

@@ -88,6 +88,7 @@ type LiveCallStore interface {
 }
 
 type LiveConcurrencyCache interface {
+	// A zero apiKeyID reserves the account and user while regular key admission remains held.
 	AcquireLiveLease(
 		ctx context.Context,
 		accountID int64,
@@ -98,6 +99,7 @@ type LiveConcurrencyCache interface {
 		leaseID string,
 		replacingRegularSlots bool,
 	) (bool, error)
+	TransferLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID, regularOwner string, limited bool) (bool, error)
 	RefreshLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID string) (bool, error)
 	ReleaseLiveLease(ctx context.Context, accountID, userID, apiKeyID int64, leaseID string) error
 }

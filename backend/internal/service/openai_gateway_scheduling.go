@@ -817,6 +817,9 @@ func prioritizeOpenAICompactAccounts(accounts []*Account) []*Account {
 // would be sent for a given request, honoring the legacy compact-only mapping
 // when the caller is on the /responses/compact path.
 func resolveOpenAIAccountUpstreamModelForRequest(account *Account, requestedModel string, requireCompact bool) string {
+	if strings.TrimSpace(requestedModel) == "" {
+		return ""
+	}
 	// Forward checks the raw Chat Completions fallback before passthrough.
 	// These API-key accounts therefore apply normal account model_mapping and
 	// upstream normalization, but never compact_model_mapping.
@@ -922,6 +925,10 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusions(ctx context.C
 // selectAccountForModelWithExclusionsStickyHit 与 selectAccountForModelWithExclusions 相同，
 // 另返回账号是否来自粘性会话命中。
 func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, stickyAccountID int64, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (*Account, bool, error) {
+	ctx = withQualityRouteGroup(ctx, groupID)
+	if qualityRouteGroup(ctx) < 0 {
+		return nil, false, ErrNoAvailableAccounts
+	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 		slog.Warn("channel pricing restriction blocked request",
@@ -956,6 +963,9 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx 
 	hydrated, err := s.hydrateSelectedAccount(ctx, selected)
 	if err != nil {
 		return nil, false, err
+	}
+	if !s.qualityGuard.openAI(ctx, hydrated, groupID, requestedModel, requireCompact) {
+		return nil, false, ErrNoAvailableAccounts
 	}
 
 	// 4. 设置粘性会话绑定（利润门下推迟到 handler 终检通过后再绑定，
@@ -1063,7 +1073,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 			continue
 		}
 		s.logOpenAISingleAccountRuntimeBlockIgnored(groupID, fresh, requestedModel, "legacy_select_best")
-		fresh = s.recheckSelectedOpenAIAccountFromDBBeforeProfitWithRuntimeBlockPolicy(ctx, fresh, groupID, platform, requestedModel, false, requiredCapability, allowRuntimeBlocked)
+		fresh = s.recheckSelectedOpenAIAccountFromDBBeforeProfitWithRuntimeBlockPolicy(ctx, fresh, groupID, platform, requestedModel, requireCompact, requiredCapability, allowRuntimeBlocked)
 		if fresh == nil {
 			filterStats.exclude("ineligible")
 			continue
@@ -1153,7 +1163,19 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 	return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excludedIDs, false, "", true)
 }
 
-func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, useUpstreamTokenCost bool) (*AccountSelectionResult, error) {
+func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, useUpstreamTokenCost bool) (selection *AccountSelectionResult, err error) {
+	ctx = withQualityRouteGroup(ctx, groupID)
+	if qualityRouteGroup(ctx) < 0 {
+		return nil, ErrNoAvailableAccounts
+	}
+	defer func() {
+		if selection != nil && !s.qualityGuard.openAI(ctx, selection.Account, groupID, requestedModel, requireCompact) {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			selection, err = nil, ErrNoAvailableAccounts
+		}
+	}()
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 		slog.Warn("channel pricing restriction blocked request",
@@ -1694,11 +1716,12 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfitWit
 		if s.isOpenAIProxyStreamQuarantined(ctx, account) {
 			return nil
 		}
+		if !s.qualityGuard.openAI(ctx, account, groupID, requestedModel, requireCompact) { return nil }
 		return account
 	}
 
 	latest, err := s.accountRepo.GetByID(ctx, account.ID)
-	if err != nil || latest == nil {
+	if err != nil || latest == nil || latest.ID != account.ID {
 		return nil
 	}
 	if !s.openAIAccountMatchesSchedulingGroup(latest, groupID) {
@@ -1722,6 +1745,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfitWit
 	if s.isOpenAIProxyStreamQuarantined(ctx, latest) {
 		return nil
 	}
+	if !s.qualityGuard.openAI(ctx, latest, groupID, requestedModel, requireCompact) { return nil }
 	return latest
 }
 
@@ -1743,7 +1767,10 @@ func (s *OpenAIGatewayService) getSchedulableAccount(ctx context.Context, accoun
 		account, err = s.accountRepo.GetByID(ctx, accountID)
 	}
 	if err != nil || account == nil {
-		return account, err
+		return nil, err
+	}
+	if account.ID != accountID {
+		return nil, ErrNoAvailableAccounts
 	}
 	if s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, account) {
 		return nil, nil
@@ -1796,7 +1823,7 @@ func (s *OpenAIGatewayService) hydrateSelectedAccount(ctx context.Context, accou
 	if err != nil {
 		return nil, err
 	}
-	if hydrated == nil {
+	if hydrated == nil || hydrated.ID != account.ID {
 		return nil, fmt.Errorf("selected openai account %d not found during hydration", account.ID)
 	}
 	return hydrated, nil

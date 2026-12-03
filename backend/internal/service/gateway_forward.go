@@ -120,6 +120,7 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 
 // Forward 转发请求到Claude API
 func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, err error) {
+	ctx = withQualityConsumerGroup(ctx, c)
 	startTime := time.Now()
 	if parsed == nil {
 		return nil, fmt.Errorf("parse request: empty request")
@@ -155,6 +156,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 
 	// Web Search 模拟：纯 web_search 请求时，直接调用搜索 API 构造响应
 	if account != nil && s.shouldEmulateWebSearch(ctx, account, parsed.GroupID, parsed.Body.Bytes()) {
+		if err := s.qualityGuard.route(ctx, account, qualityRouteGroup(ctx), validationModel); err != nil {
+			return nil, err
+		}
 		return s.handleWebSearchEmulation(ctx, c, account, parsed)
 	}
 
@@ -451,6 +455,12 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			}
 		}
 
+		if peekUpstreamContextRejection(resp) {
+			_ = resp.Body.Close()
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, ErrUpstreamContextRejection
+		}
+
 		// 优先检测thinking block签名错误（400）并重试一次
 		if resp.StatusCode == 400 {
 			respBody, readErr := s.readUpstreamErrorBody(resp)
@@ -518,6 +528,12 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 								break
 							}
 
+							if peekUpstreamContextRejection(retryResp) {
+								_ = retryResp.Body.Close()
+								writeContextRejection(c, retryResp.StatusCode, "messages")
+								return nil, ErrUpstreamContextRejection
+							}
+
 							retryRespBody, retryReadErr := s.readUpstreamErrorBody(retryResp)
 							_ = retryResp.Body.Close()
 							if retryReadErr == nil && retryResp.StatusCode == 400 && s.isSignatureErrorPattern(ctx, account, retryRespBody) {
@@ -549,6 +565,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 									if buildErr2 == nil {
 										retryResp2, retryErr2 := s.httpUpstream.DoWithTLS(retryReq2, proxyURL, account.ID, account.Concurrency, tlsProfile)
 										if retryErr2 == nil {
+											if peekUpstreamContextRejection(retryResp2) {
+												_ = retryResp2.Body.Close()
+												writeContextRejection(c, retryResp2.StatusCode, "messages")
+												return nil, ErrUpstreamContextRejection
+											}
 											if retryResp2.StatusCode < 400 {
 												// 二阶段工具块降级成功时也必须更新当前 body。
 												lastWireBody = retryWireBody2
@@ -632,6 +653,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 						if buildErr == nil {
 							budgetRetryResp, retryErr := s.httpUpstream.DoWithTLS(budgetRetryReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
 							if retryErr == nil {
+								if peekUpstreamContextRejection(budgetRetryResp) {
+									_ = budgetRetryResp.Body.Close()
+									writeContextRejection(c, budgetRetryResp.StatusCode, "messages")
+									return nil, ErrUpstreamContextRejection
+								}
 								if budgetRetryResp.StatusCode < 400 {
 									// budget 修正请求成功后，ParsedRequest 也要描述被接受的修正版。
 									lastWireBody = budgetWireBody

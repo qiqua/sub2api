@@ -63,7 +63,9 @@ func TestAdminAPIKeyHandler_UpdateGroup_KeyNotFound(t *testing.T) {
 }
 
 func TestAdminAPIKeyHandler_UpdateGroup_BindGroup(t *testing.T) {
-	router := setupAPIKeyHandler(newStubAdminService())
+	svc := newStubAdminService()
+	svc.apiKeys[0].ConcurrencyLimit = 8
+	router := setupAPIKeyHandler(svc)
 	body := `{"group_id": 2}`
 
 	rec := httptest.NewRecorder()
@@ -84,11 +86,13 @@ func TestAdminAPIKeyHandler_UpdateGroup_BindGroup(t *testing.T) {
 		APIKey struct {
 			ID      int64  `json:"id"`
 			GroupID *int64 `json:"group_id"`
+			ConcurrencyLimit int `json:"concurrency_limit"`
 		} `json:"api_key"`
 		AutoGrantedGroupAccess bool `json:"auto_granted_group_access"`
 	}
 	require.NoError(t, json.Unmarshal(resp.Data, &data))
 	require.Equal(t, int64(10), data.APIKey.ID)
+	require.Equal(t, 8, data.APIKey.ConcurrencyLimit)
 	require.NotNil(t, data.APIKey.GroupID)
 	require.Equal(t, int64(2), *data.APIKey.GroupID)
 }

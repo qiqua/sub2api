@@ -172,6 +172,10 @@ func (s *GatewayService) ForwardAsResponses(
 
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {
+		if peekUpstreamContextRejection(resp) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		respBody, _ := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
@@ -491,6 +495,10 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		observer.ObserveAnthropic([]byte(payload))
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
@@ -773,6 +781,10 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return resultWithUsage(), ErrUpstreamContextRejection
+		}
 		observer.ObserveAnthropic([]byte(payload))
 		stream.observe(&event, payload)
 		if stream.upstreamErrType != "" {

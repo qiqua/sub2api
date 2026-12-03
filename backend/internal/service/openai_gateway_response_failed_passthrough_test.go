@@ -51,7 +51,7 @@ func bindPassthroughRule(c *gin.Context, platform string, keywords []string, res
 	BindErrorPassthroughService(c, svc)
 }
 
-func TestForwardAsChatCompletions_ResponseFailed_PassthroughRule(t *testing.T) {
+func TestForwardAsChatCompletions_ResponseFailed_ContextRejectionPrecedesPassthroughRule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"hello"}],"stream":false}`)
@@ -75,16 +75,7 @@ func TestForwardAsChatCompletions_ResponseFailed_PassthroughRule(t *testing.T) {
 	account := rawChatCompletionsTestAccount()
 	_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "")
 
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "passthrough")
-	require.Equal(t, 400, rec.Code, "passthrough rule should override 502 to 400")
-
-	respBody := rec.Body.String()
-	errType := gjson.Get(respBody, "error.type").String()
-	require.Equal(t, "upstream_error", errType)
-	errMsg := gjson.Get(respBody, "error.message").String()
-	require.NotEmpty(t, errMsg, "passthrough should preserve error message")
-	require.Contains(t, errMsg, "context window")
+	requireCanonicalBufferedRejection(t, rec, err)
 }
 
 func TestResponsesStreamAccessStateFailoverPrecedesPassthroughRule(t *testing.T) {
@@ -182,7 +173,7 @@ func TestResponsesStreamCyberPolicyPrecedesPassthroughRule(t *testing.T) {
 	}
 }
 
-func TestForwardAsAnthropic_ResponseFailed_PassthroughRule(t *testing.T) {
+func TestForwardAsAnthropic_ResponseFailed_ContextRejectionPrecedesPassthroughRule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"gpt-5.4","max_tokens":32,"messages":[{"role":"user","content":"hello"}],"stream":false}`)
@@ -206,15 +197,11 @@ func TestForwardAsAnthropic_ResponseFailed_PassthroughRule(t *testing.T) {
 	account := rawChatCompletionsTestAccount()
 	_, err := svc.ForwardAsAnthropic(context.Background(), c, account, body, "", "")
 
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "passthrough")
-	require.Equal(t, 400, rec.Code, "passthrough rule should override 502 to 400")
-	respBody := rec.Body.String()
-	errMsg := gjson.Get(respBody, "error.message").String()
-	require.NotEmpty(t, errMsg, "passthrough should preserve error message")
+	requireCanonicalBufferedRejection(t, rec, err)
+	require.Equal(t, "error", gjson.GetBytes(rec.Body.Bytes(), "type").Str)
 }
 
-func TestForwardAsChatCompletions_ResponseFailed_NoRule_Still502(t *testing.T) {
+func TestForwardAsChatCompletions_ResponseFailed_ContextRejectionWithoutRule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"hello"}],"stream":false}`)
@@ -236,8 +223,7 @@ func TestForwardAsChatCompletions_ResponseFailed_NoRule_Still502(t *testing.T) {
 	account := rawChatCompletionsTestAccount()
 	_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "")
 
-	require.Error(t, err)
-	require.Equal(t, http.StatusBadGateway, rec.Code, "without passthrough rule should still be 502")
+	requireCanonicalBufferedRejection(t, rec, err)
 }
 
 // bindStatusCodePassthroughRule 绑定一条按错误码+关键词双条件(MatchModeAll)匹配的规则。
@@ -260,7 +246,7 @@ func bindStatusCodePassthroughRule(c *gin.Context, platform string, statusCode i
 	BindErrorPassthroughService(c, svc)
 }
 
-func TestForwardAsChatCompletions_ResponseFailed_ErrorCodeRuleMatchesViaSemanticStatus(t *testing.T) {
+func TestForwardAsChatCompletions_ResponseFailed_ContextRejectionPrecedesStatusRule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"hello"}],"stream":false}`)
@@ -284,14 +270,10 @@ func TestForwardAsChatCompletions_ResponseFailed_ErrorCodeRuleMatchesViaSemantic
 	account := rawChatCompletionsTestAccount()
 	_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, body, "", "")
 
-	require.Error(t, err)
-	require.Equal(t, http.StatusBadRequest, rec.Code, "error-code-conditioned rule should match via semantic status inference")
-	respBody := rec.Body.String()
-	require.Equal(t, "upstream_error", gjson.Get(respBody, "error.type").String())
-	require.Contains(t, gjson.Get(respBody, "error.message").String(), "context window")
+	requireCanonicalBufferedRejection(t, rec, err)
 }
 
-func TestForwardAsAnthropic_ResponseFailed_ErrorCodeRuleMatchesViaSemanticStatus(t *testing.T) {
+func TestForwardAsAnthropic_ResponseFailed_ContextRejectionPrecedesStatusRule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"gpt-5.4","max_tokens":32,"messages":[{"role":"user","content":"hello"}],"stream":false}`)
@@ -315,8 +297,13 @@ func TestForwardAsAnthropic_ResponseFailed_ErrorCodeRuleMatchesViaSemanticStatus
 	account := rawChatCompletionsTestAccount()
 	_, err := svc.ForwardAsAnthropic(context.Background(), c, account, body, "", "")
 
-	require.Error(t, err)
-	require.Equal(t, http.StatusBadRequest, rec.Code, "error-code-conditioned rule should match via semantic status inference")
-	respBody := rec.Body.String()
-	require.NotEmpty(t, gjson.Get(respBody, "error.message").String())
+	requireCanonicalBufferedRejection(t, rec, err)
+	require.Equal(t, "error", gjson.GetBytes(rec.Body.Bytes(), "type").Str)
+}
+
+func requireCanonicalBufferedRejection(t *testing.T, rec *httptest.ResponseRecorder, err error) {
+	t.Helper()
+	require.ErrorIs(t, err, ErrUpstreamContextRejection)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.JSONEq(t, `{"type":"invalid_request_error","code":"context_length_exceeded","message":"Input exceeds the model context window. Shorten or compact the conversation and try again."}`, gjson.GetBytes(rec.Body.Bytes(), "error").Raw)
 }

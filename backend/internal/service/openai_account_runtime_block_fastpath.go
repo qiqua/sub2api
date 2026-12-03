@@ -101,6 +101,9 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		scheduleOpenCodeGoUsageActivity(s.deferredService, account)
 	}
+	if account != nil && account.IsOpenAICompatible() && (IsUpstreamContextRejection(statusCode, responseBody) || isOpenAIModelContext413(statusCode, responseBody)) {
+		return false
+	}
 	// Capacity shedding describes this request, not account health. Keep the
 	// account schedulable while the request-local retry budget handles recovery.
 	if account != nil && account.Platform == PlatformOpenAI && isOpenAIRequestScopedCapacityShed("", responseBody) {
@@ -132,10 +135,6 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 			s.BlockAccountScheduling(account, time.Time{}, "openai_access_state")
 		}
 		return true
-	}
-
-	if account != nil && account.Platform == PlatformOpenAI && isOpenAIContextWindowError("", responseBody) {
-		return false
 	}
 
 	if isOpenAIImageRateLimitError(statusCode, responseBody) {

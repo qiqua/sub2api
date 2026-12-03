@@ -1955,6 +1955,10 @@ func newOpenAIWSHandlerTestServer(t *testing.T, h *OpenAIGatewayHandler, subject
 }
 
 type openAIResponsesWSUsageLogCase struct {
+	concurrency            *service.ConcurrencyService
+	queue                  config.APIKeyQueueConfig
+	afterFirstTerminal     func()
+	observeUpstreamTurn    func(int) error
 	simpleModeRejectAtRead int64
 	compositeResolver      *service.CompositeRouteResolver
 	accountPlatform        string
@@ -2001,6 +2005,10 @@ type openAIWSUsageHandlerAccountRepoStub struct {
 	account service.Account
 }
 
+func (s *openAIWSUsageHandlerAccountRepoStub) AccountQualityHeld(ctx context.Context, accountID, _ int64, _ string) (bool, error) {
+	return s.account.ID != accountID, ctx.Err()
+}
+
 func (s *openAIWSUsageHandlerAccountRepoStub) ListSchedulableByPlatform(ctx context.Context, platform string) ([]service.Account, error) {
 	if s.account.Platform != platform {
 		return nil, nil
@@ -2024,6 +2032,11 @@ type openAIWSFailoverHandlerAccountRepoStub struct {
 	service.AccountRepository
 	accounts       []service.Account
 	rateLimitedIDs []int64
+}
+
+func (s *openAIWSFailoverHandlerAccountRepoStub) AccountQualityHeld(ctx context.Context, accountID, _ int64, _ string) (bool, error) {
+	a, err := s.GetByID(ctx, accountID)
+	return a == nil, err
 }
 
 type openAIHTTPPassthroughFailoverUpstream struct {
@@ -3042,6 +3055,12 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 				return
 			}
 			upstreamPayloadCh <- payload
+			if tc.observeUpstreamTurn != nil {
+				if callbackErr := tc.observeUpstreamTurn(turn); callbackErr != nil {
+					upstreamErrCh <- callbackErr
+					return
+				}
+			}
 			if turn == 1 && tc.afterFirstUpstreamRequest != nil {
 				if callbackErr := tc.afterFirstUpstreamRequest(channelSvc); callbackErr != nil {
 					upstreamErrCh <- callbackErr
@@ -3095,6 +3114,7 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 
 	cfg := &config.Config{}
 	cfg.RunMode = config.RunModeSimple
+	cfg.Gateway.APIKeyQueue = tc.queue
 	cfg.Default.RateMultiplier = 1
 	cfg.Security.URLAllowlist.Enabled = false
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
@@ -3140,7 +3160,7 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		nil,
 		cfg,
 		nil,
-		nil,
+		tc.concurrency,
 		service.NewBillingService(cfg, nil),
 		nil,
 		billingCacheSvc,
@@ -3171,6 +3191,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		apiKeyService:       &service.APIKeyService{},
 		apiKeyAutoRouter:    tc.apiKeyAutoRouter,
 		concurrencyHelper:   NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second),
+	}
+	if tc.concurrency != nil {
+		h.concurrencyHelper = NewConcurrencyHelper(tc.concurrency, SSEPingFormatNone, time.Second)
 	}
 
 	apiKey := &service.APIKey{
@@ -3262,6 +3285,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		clientEvents = append(clientEvents, append([]byte(nil), event...))
 	}
 	readCompleted()
+	if tc.afterFirstTerminal != nil {
+		tc.afterFirstTerminal()
+	}
 	if tc.midPayload != "" {
 		writeCtx, cancelWrite = context.WithTimeout(context.Background(), 3*time.Second)
 		err = clientConn.Write(writeCtx, coderws.MessageText, []byte(tc.midPayload))

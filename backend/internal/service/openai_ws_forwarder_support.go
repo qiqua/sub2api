@@ -14,6 +14,17 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+func (g *accountQualityRouteGuard) wsRoute(ctx context.Context, account *Account, wireModel string) error {
+	if g == nil {
+		return nil
+	}
+	groupID := qualityRouteGroup(ctx)
+	if groupID < 0 || strings.TrimSpace(wireModel) == "" {
+		return errAccountQualityHeld
+	}
+	return g.route(ctx, account, groupID, wireModel)
+}
+
 func (s *OpenAIGatewayService) isOpenAIWSGeneratePrewarmEnabled() bool {
 	return s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIWS.PrewarmGenerateEnabled
 }
@@ -78,6 +89,9 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 	prewarmPayload["generate"] = false
 	prewarmPayloadJSON := payloadAsJSONBytes(prewarmPayload)
 
+	if err := s.qualityGuard.wsRoute(ctx, account, qualityJSONModel(prewarmPayloadJSON)); err != nil {
+		return err
+	}
 	if err := lease.WriteJSONWithContextTimeout(ctx, prewarmPayload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
@@ -127,6 +141,11 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 				truncateOpenAIWSLogValue(eventType, openAIWSLogValueMaxLen),
 				len(message),
 			)
+		}
+
+		if status := openAIWSContextRejectionStatus(eventType, message); status != 0 {
+			lease.MarkBroken()
+			return openAIWSPrewarmContextRejection(status)
 		}
 
 		if eventType == "error" {
@@ -222,12 +241,73 @@ func normalizeOpenAIWSTerminalEvent(eventType string) string {
 	}
 }
 
+type openAIWSPrewarmContextRejection int
+
+func (openAIWSPrewarmContextRejection) Error() string { return contextRejectionMessage }
+
+func openAIWSContextRejectionStatus(eventType string, payload []byte) int {
+	if eventType != "error" && eventType != "response.failed" {
+		return 0
+	}
+	return contextRejectionEventStatus(payload)
+}
+
+func openAIWSDialContextRejectionStatus(err error) int {
+	var dialErr *openAIWSDialError
+	if errors.As(err, &dialErr) && dialErr != nil && IsUpstreamContextRejection(dialErr.StatusCode, dialErr.ResponseBody) {
+		return dialErr.StatusCode
+	}
+	return 0
+}
+
+func markOpenAIWSContextRejection(c *gin.Context, status int) {
+	markContextRejection(c, status)
+	MarkOpsStreamErrorValue(c, OpsStreamError{
+		ErrType: "invalid_request_error", Code: contextRejectionCode, Message: contextRejectionMessage,
+		IntendedStatus: http.StatusBadRequest, RequestScoped: true,
+	})
+}
+
+// Finish the turn on the first confirmed rejection. A following response.failed
+// on this upstream connection belongs to the same rejected turn.
+func writeOpenAIWSContextRejection(c *gin.Context, status int, source []byte, responseID, model string, createdAt int64, write func([]byte) error) error {
+	if id := gjson.GetBytes(source, "response.id").String(); id != "" {
+		responseID = id
+	}
+	if ts := gjson.GetBytes(source, "response.created_at").Int(); ts > 0 {
+		createdAt = ts
+	}
+	if createdAt <= 0 {
+		createdAt = time.Now().Unix()
+	}
+	response := gin.H{
+		"id": responseID, "object": "response", "created_at": createdAt, "status": "failed", "output": []any{},
+		"error": gin.H{"type": "invalid_request_error", "code": contextRejectionCode, "message": contextRejectionMessage},
+	}
+	if model != "" {
+		response["model"] = model
+	}
+	frame, err := json.Marshal(gin.H{"type": "response.failed", "sequence_number": openAIResponsesFailedSequenceNumber(source), "response": response})
+	if err != nil {
+		return err
+	}
+	if err := write(frame); err != nil {
+		return err
+	}
+	markOpenAIWSContextRejection(c, status)
+	return ErrUpstreamContextRejection
+}
+
 // markOpenAIWSClientVisibleFailure records only terminal/error protocol events
 // that were delivered to the client. Callers invoke it only after any hidden
 // failover/recovery decision and a successful downstream write.
 func markOpenAIWSClientVisibleFailure(c *gin.Context, eventType string, payload []byte) {
 	eventType = strings.TrimSpace(eventType)
 	if eventType != "error" && eventType != "response.failed" {
+		return
+	}
+	if status := contextRejectionEventStatus(payload); status != 0 {
+		markOpenAIWSContextRejection(c, status)
 		return
 	}
 	prefix := "error"

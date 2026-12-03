@@ -52,6 +52,48 @@ func (s *APIKeyRepoSuite) TestCreate() {
 	got, err := s.repo.GetByID(s.ctx, key.ID)
 	s.Require().NoError(err, "GetByID")
 	s.Require().Equal("sk-create-test", got.Key)
+	s.Require().Zero(got.ConcurrencyLimit)
+}
+
+func (s *APIKeyRepoSuite) TestConcurrencyLimit_CreateUpdateAndAuthProjection() {
+	user := s.mustCreateUser("key-limit@test.com")
+	group := s.mustCreateGroup("g-key-limit")
+	s.Require().NoError(s.client.Group.UpdateOneID(group.ID).
+		SetRequireOauthOnly(true).
+		SetBatchImageDiscountMultiplier(0.73).
+		SetBatchImageHoldMultiplier(0.82).
+		Exec(s.ctx))
+	key := &service.APIKey{
+		UserID:           user.ID,
+		GroupID:          &group.ID,
+		Key:              "sk-concurrency-limit",
+		Name:             "limited",
+		Status:           service.StatusActive,
+		ConcurrencyLimit: 3,
+	}
+	s.Require().NoError(s.repo.Create(s.ctx, key))
+	stale, err := s.repo.GetByID(s.ctx, key.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(3, stale.ConcurrencyLimit)
+
+	key.ConcurrencyLimit = 7
+	s.Require().NoError(s.repo.Update(s.ctx, key, service.APIKeyUpdateFields{ConcurrencyLimit: true}))
+	stale.Name = "renamed"
+	s.Require().NoError(s.repo.Update(s.ctx, stale, service.APIKeyUpdateFields{Name: true}))
+	auth, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().Equal("renamed", auth.Name)
+	s.Require().Equal(7, auth.ConcurrencyLimit)
+	s.Require().NotNil(auth.Group)
+	s.Require().True(auth.Group.RequireOAuthOnly)
+	s.Require().InDelta(0.73, auth.Group.BatchImageDiscountMultiplier, 1e-9)
+	s.Require().InDelta(0.82, auth.Group.BatchImageHoldMultiplier, 1e-9)
+
+	key.ConcurrencyLimit = 0
+	s.Require().NoError(s.repo.Update(s.ctx, key, service.APIKeyUpdateFields{ConcurrencyLimit: true}))
+	auth, err = s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().Zero(auth.ConcurrencyLimit)
 }
 
 func (s *APIKeyRepoSuite) TestGetByID_NotFound() {

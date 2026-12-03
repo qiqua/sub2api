@@ -71,3 +71,44 @@ func TestLiveLeaseExpiresWithoutRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, refreshed)
 }
+
+func TestLiveTransferRequiresFreshReservationAndRegularOwner(t *testing.T) {
+	ctx := context.Background()
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	regular := NewConcurrencyCache(client, 1, 60).(*concurrencyCache)
+	now := time.Unix(1700000000, 0)
+	server.SetTime(now)
+	require.NoError(t, regular.TrackAPIKeySlot(ctx, 30, "mine"))
+	require.NoError(t, regular.TrackAPIKeySlot(ctx, 30, "other"))
+	reserve := func(id string) {
+		t.Helper()
+		ok, err := regular.AcquireLiveLease(ctx, 10, 5, 20, 5, 0, id, false)
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+	transfer := func(id, owner string, limited bool, want bool) {
+		t.Helper()
+		ok, err := regular.TransferLiveLease(ctx, 10, 20, 30, id, owner, limited)
+		require.NoError(t, err)
+		require.Equal(t, want, ok)
+	}
+	reserve("first")
+	transfer("first", "absent", true, false)
+	transfer("first", "mine", true, true)
+	transfer("first", "other", true, false)
+	counts, err := regular.GetAPIKeyConcurrencyBatch(ctx, []int64{30})
+	require.NoError(t, err)
+	require.Equal(t, 2, counts[30])
+	require.Equal(t, []string{"other"}, client.ZRange(ctx, apiKeySlotKey(30), 0, -1).Val())
+	reserve("stale")
+	server.SetTime(now.Add(time.Minute)) // Keep the keys, expire individual member scores.
+	transfer("stale", "untracked", false, false)
+	reserve("fresh")
+	transfer("fresh", "other", true, false)
+	transfer("fresh", "untracked", false, true)
+	ok, err := regular.RefreshLiveLease(ctx, 10, 20, 30, "first")
+	require.NoError(t, err)
+	require.False(t, ok)
+}

@@ -132,6 +132,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
+		if peekUpstreamContextRejection(resp) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
@@ -246,6 +250,9 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	})
 
 	if scan.Err != nil {
+		if errors.Is(scan.Err, ErrUpstreamContextRejection) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+		}
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,

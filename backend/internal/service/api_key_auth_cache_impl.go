@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 28 // v28: group force_openai_ultrafast (OpenAI gateway reads it from ctx)
+const apiKeyAuthSnapshotVersion = 29 // v29: API key concurrency limit
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -344,6 +344,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		AutoRouteGroupIDs: NormalizeAPIKeyAutoRouteGroupIDs(apiKey.AutoRouteGroupIDs),
 		Name:              apiKey.Name,
 		Status:            apiKey.Status,
+		ConcurrencyLimit:  apiKey.ConcurrencyLimit,
 		IPWhitelist:       apiKey.IPWhitelist,
 		IPBlacklist:       apiKey.IPBlacklist,
 		Quota:             apiKey.Quota,
@@ -394,6 +395,8 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			MonthlyLimitUSD:                 apiKey.Group.MonthlyLimitUSD,
 			AllowImageGeneration:            apiKey.Group.AllowImageGeneration,
 			AllowBatchImageGeneration:       apiKey.Group.AllowBatchImageGeneration,
+			BatchImageDiscountMultiplier:    apiKey.Group.BatchImageDiscountMultiplier,
+			BatchImageHoldMultiplier:        apiKey.Group.BatchImageHoldMultiplier,
 			ImageCountBilling:               apiKey.Group.ImageCountBilling,
 			ImageRateIndependent:            apiKey.Group.ImageRateIndependent,
 			ImageRateMultiplier:             apiKey.Group.ImageRateMultiplier,
@@ -441,6 +444,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ProfitMinMargin:                 apiKey.Group.ProfitMinMargin,
 			ProfitSafetyBuffer:              apiKey.Group.ProfitSafetyBuffer,
 			RequirePrivacySet:               apiKey.Group.RequirePrivacySet,
+			RequireOAuthOnly:                apiKey.Group.RequireOAuthOnly,
 		}
 	}
 	return snapshot
@@ -459,6 +463,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		Key:               key,
 		Name:              snapshot.Name,
 		Status:            snapshot.Status,
+		ConcurrencyLimit:  snapshot.ConcurrencyLimit,
 		IPWhitelist:       snapshot.IPWhitelist,
 		IPBlacklist:       snapshot.IPBlacklist,
 		Quota:             snapshot.Quota,
@@ -502,6 +507,8 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			MonthlyLimitUSD:                 snapshot.Group.MonthlyLimitUSD,
 			AllowImageGeneration:            snapshot.Group.AllowImageGeneration,
 			AllowBatchImageGeneration:       snapshot.Group.AllowBatchImageGeneration,
+			BatchImageDiscountMultiplier:    snapshot.Group.BatchImageDiscountMultiplier,
+			BatchImageHoldMultiplier:        snapshot.Group.BatchImageHoldMultiplier,
 			ImageCountBilling:               snapshot.Group.ImageCountBilling,
 			ImageRateIndependent:            snapshot.Group.ImageRateIndependent,
 			ImageRateMultiplier:             snapshot.Group.ImageRateMultiplier,
@@ -549,6 +556,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ProfitMinMargin:                 snapshot.Group.ProfitMinMargin,
 			ProfitSafetyBuffer:              snapshot.Group.ProfitSafetyBuffer,
 			RequirePrivacySet:               snapshot.Group.RequirePrivacySet,
+			RequireOAuthOnly:                snapshot.Group.RequireOAuthOnly,
 		}
 	}
 	s.compileAPIKeyIPRules(apiKey)

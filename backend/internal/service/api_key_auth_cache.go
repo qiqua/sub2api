@@ -12,6 +12,7 @@ type APIKeyAuthSnapshot struct {
 	AutoRouteGroupIDs []int64                  `json:"auto_route_group_ids,omitempty"`
 	Name              string                   `json:"name"`
 	Status            string                   `json:"status"`
+	ConcurrencyLimit  int                      `json:"concurrency_limit"`
 	IPWhitelist       []string                 `json:"ip_whitelist,omitempty"`
 	IPBlacklist       []string                 `json:"ip_blacklist,omitempty"`
 	User              APIKeyAuthUserSnapshot   `json:"user"`
@@ -74,6 +75,8 @@ type APIKeyAuthGroupSnapshot struct {
 	MonthlyLimitUSD                 *float64                      `json:"monthly_limit_usd,omitempty"`
 	AllowImageGeneration            bool                          `json:"allow_image_generation"`
 	AllowBatchImageGeneration       bool                          `json:"allow_batch_image_generation"`
+	BatchImageDiscountMultiplier    float64                       `json:"batch_image_discount_multiplier"`
+	BatchImageHoldMultiplier        float64                       `json:"batch_image_hold_multiplier"`
 	ImageCountBilling               bool                          `json:"image_count_billing"`
 	ImageRateIndependent            bool                          `json:"image_rate_independent"`
 	ImageRateMultiplier             float64                       `json:"image_rate_multiplier"`
@@ -150,6 +153,7 @@ type APIKeyAuthGroupSnapshot struct {
 
 	// RequirePrivacySet 由 OpenAI 选号从 ctx 分组读取，与 GetByKeyForAuth 投影同步。
 	RequirePrivacySet bool `json:"require_privacy_set"`
+	RequireOAuthOnly  bool `json:"require_oauth_only"`
 }
 
 // APIKeyAuthCacheEntry 缓存条目，支持负缓存

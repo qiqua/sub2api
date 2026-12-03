@@ -161,7 +161,7 @@ func NewAntigravityGatewayService(
 		accountRepo:       accountRepo,
 		tokenProvider:     tokenProvider,
 		rateLimitService:  rateLimitService,
-		httpUpstream:      httpUpstream,
+		httpUpstream:      qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
 		settingService:    settingService,
 		cache:             cache,
 		schedulerSnapshot: schedulerSnapshot,

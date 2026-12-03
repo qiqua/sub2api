@@ -68,6 +68,7 @@ type APIKeyUpdateFields struct {
 	Name              bool
 	Status            bool
 	Quota             bool
+	ConcurrencyLimit  bool
 	GroupID           bool
 	ExpiresAt         bool
 	RoutingMode       bool
@@ -224,6 +225,7 @@ type CreateAPIKeyRequest struct {
 	CustomKey         *string  `json:"custom_key"`   // 可选的自定义key
 	IPWhitelist       []string `json:"ip_whitelist"` // IP 白名单
 	IPBlacklist       []string `json:"ip_blacklist"` // IP 黑名单
+	ConcurrencyLimit  int      `json:"concurrency_limit"`
 
 	// Quota fields
 	Quota         float64 `json:"quota"`           // Quota limit in USD (0 = unlimited)
@@ -244,6 +246,7 @@ type UpdateAPIKeyRequest struct {
 	Status            *string   `json:"status"`
 	IPWhitelist       *[]string `json:"ip_whitelist"` // nil = no change, empty array = clear
 	IPBlacklist       *[]string `json:"ip_blacklist"` // nil = no change, empty array = clear
+	ConcurrencyLimit  *int      `json:"concurrency_limit"`
 
 	// Quota fields
 	Quota           *float64   `json:"quota"`       // Quota limit in USD (nil = no change, 0 = unlimited)
@@ -265,6 +268,13 @@ func validateAPIKeyLimit(v float64) error {
 	return nil
 }
 
+func validateConcurrencyLimit(limit int) error {
+	if limit < 0 || limit > math.MaxInt32 {
+		return infraerrors.BadRequest("INVALID_CONCURRENCY_LIMIT", "concurrency_limit must be an integer between 0 and 2147483647")
+	}
+	return nil
+}
+
 func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 	for _, v := range []float64{req.Quota, req.RateLimit5h, req.RateLimit1d, req.RateLimit7d} {
 		if err := validateAPIKeyLimit(v); err != nil {
@@ -274,7 +284,7 @@ func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 	if req.ExpiresInDays != nil && *req.ExpiresInDays <= 0 {
 		return infraerrors.BadRequest("API_KEY_EXPIRY_INVALID", "expires_in_days must be greater than zero")
 	}
-	return nil
+	return validateConcurrencyLimit(req.ConcurrencyLimit)
 }
 
 func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
@@ -284,6 +294,9 @@ func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
 				return err
 			}
 		}
+	}
+	if req.ConcurrencyLimit != nil {
+		return validateConcurrencyLimit(*req.ConcurrencyLimit)
 	}
 	return nil
 }
@@ -586,6 +599,7 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		IPWhitelist:       req.IPWhitelist,
 		IPBlacklist:       req.IPBlacklist,
 		Quota:             req.Quota,
+		ConcurrencyLimit:  req.ConcurrencyLimit,
 		QuotaUsed:         0,
 		RateLimit5h:       req.RateLimit5h,
 		RateLimit1d:       req.RateLimit1d,
@@ -618,7 +632,7 @@ func (s *APIKeyService) List(ctx context.Context, userID int64, params paginatio
 	if err != nil {
 		return nil, nil, fmt.Errorf("list api keys: %w", err)
 	}
-	s.fillCurrentConcurrency(ctx, keys)
+	FillAPIKeyListStats(ctx, s.concurrencyService, keys)
 	return keys, pagination, nil
 }
 
@@ -632,9 +646,15 @@ func (s *APIKeyService) listByCurrentConcurrency(ctx context.Context, userID int
 	if err != nil {
 		return nil, nil, fmt.Errorf("list api keys: %w", err)
 	}
-	s.fillCurrentConcurrency(ctx, keys)
+	if s.concurrencyService != nil {
+		fillAPIKeyActiveCounts(ctx, s.concurrencyService, keys, apiKeyListIDs(keys))
+	}
 	sortAPIKeysByCurrentConcurrency(keys, params.NormalizedSortOrder(pagination.SortOrderDesc))
-	return paginateAPIKeys(keys, params), apiKeyPaginationResult(int64(len(keys)), params), nil
+	page := paginateAPIKeys(keys, params)
+	if s.concurrencyService != nil {
+		fillAPIKeyWaitingCounts(ctx, s.concurrencyService, page, apiKeyListIDs(page))
+	}
+	return page, apiKeyPaginationResult(int64(len(keys)), params), nil
 }
 
 func normalizedAPIKeySortBy(sortBy string) string {
@@ -687,22 +707,46 @@ func apiKeyPaginationResult(total int64, params pagination.PaginationParams) *pa
 	}
 }
 
-func (s *APIKeyService) fillCurrentConcurrency(ctx context.Context, keys []APIKey) {
-	if s == nil || s.concurrencyService == nil || len(keys) == 0 {
+// FillAPIKeyListStats enriches an already authorized page. Queue reads stay off
+// the authentication path, and a statistics outage does not hide stored keys.
+func FillAPIKeyListStats(ctx context.Context, concurrency *ConcurrencyService, keys []APIKey) {
+	if concurrency == nil || len(keys) == 0 {
 		return
 	}
+	ids := apiKeyListIDs(keys)
+	fillAPIKeyActiveCounts(ctx, concurrency, keys, ids)
+	fillAPIKeyWaitingCounts(ctx, concurrency, keys, ids)
+}
+
+func apiKeyListIDs(keys []APIKey) []int64 {
 	ids := make([]int64, 0, len(keys))
 	for i := range keys {
 		if keys[i].ID > 0 {
 			ids = append(ids, keys[i].ID)
 		}
 	}
-	counts, err := s.concurrencyService.GetAPIKeyConcurrencyBatch(ctx, ids)
+	return ids
+}
+
+func fillAPIKeyActiveCounts(ctx context.Context, concurrency *ConcurrencyService, keys []APIKey, ids []int64) {
+	counts, err := concurrency.GetAPIKeyConcurrencyBatch(ctx, ids)
 	if err != nil {
 		return
 	}
 	for i := range keys {
 		keys[i].CurrentConcurrency = counts[keys[i].ID]
+	}
+}
+
+func fillAPIKeyWaitingCounts(ctx context.Context, concurrency *ConcurrencyService, keys []APIKey, ids []int64) {
+	counts, err := concurrency.GetAPIKeyWaitingBatch(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range keys {
+		if waiting, ok := counts[keys[i].ID]; ok {
+			keys[i].WaitingCount = &waiting
+		}
 	}
 }
 
@@ -933,6 +977,11 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	if req.IPBlacklist != nil {
 		apiKey.IPBlacklist = *req.IPBlacklist
 		fields.IPRules = true
+	}
+
+	if req.ConcurrencyLimit != nil {
+		apiKey.ConcurrencyLimit = *req.ConcurrencyLimit
+		fields.ConcurrencyLimit = true
 	}
 
 	// Update rate limit configuration

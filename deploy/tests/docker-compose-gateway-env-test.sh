@@ -34,7 +34,12 @@ do
       GATEWAY_MAX_IDLE_CONNS_PER_HOST) value=120 ;;
     esac
 
-    expected=$(printf '      - %s=${%s:-%s}' "$key" "$key" "$value")
+    case "$key" in
+      GATEWAY_API_KEY_QUEUE_MAX_WAITING|GATEWAY_API_KEY_QUEUE_TIMEOUT_SECONDS)
+        # An unset variable must leave a mounted config.yaml in control.
+        expected="      - $key" ;;
+      *) expected=$(printf '      - %s=${%s:-%s}' "$key" "$key" "$value") ;;
+    esac
     expected_count=$(grep -Fxc "$expected" "$compose_file" || true)
     key_count=$(grep -Ec "^[[:space:]]*-[[:space:]]*${key}([[:space:]]*=.*)?[[:space:]]*$" "$compose_file" || true)
     if [ "$expected_count" -ne 1 ] || [ "$key_count" -ne 1 ]; then

@@ -56,6 +56,16 @@ services:
       - HTTPS_PROXY=${SUB2API_DEV_HTTPS_PROXY:-http://host.docker.internal:7897}
       - ALL_PROXY=${SUB2API_DEV_ALL_PROXY:-socks5://host.docker.internal:7897}
       - NO_PROXY=${SUB2API_DEV_NO_PROXY:-127.0.0.1,localhost,::1,postgres,redis,sub2api,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,.local}
+      # When unset, use the API key queue settings from config.yaml or backend defaults.
+      - GATEWAY_API_KEY_QUEUE_MAX_WAITING
+      - GATEWAY_API_KEY_QUEUE_TIMEOUT_SECONDS
+      - SUB2API_BPS_HEALTH_URL
+      - OPENAI_EXCEL_OAUTH_CLIENT_ID
+      - OPENAI_EXCEL_OAUTH_CLIENT_SECRET
+      - OPENAI_EXCEL_OAUTH_REDIRECT_URI
+      - OPENAI_EXCEL_OAUTH_AUDIENCE
+      - OPENAI_EXCEL_OAUTH_BPS_SCOPE
+      - OPENAI_EXCEL_OAUTH_SEARCH_SCOPE
       # Gateway values come from Compose .env or the shell.
       # Fallbacks mirror Sub2API backend defaults so omitted values preserve behavior.
       - GATEWAY_FORCE_CODEX_CLI=${GATEWAY_FORCE_CODEX_CLI:-false}

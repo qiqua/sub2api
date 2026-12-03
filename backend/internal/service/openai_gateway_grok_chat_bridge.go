@@ -614,7 +614,11 @@ func (s *OpenAIGatewayService) forwardGrokChatCompletionsViaResponses(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= http.StatusBadRequest {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if complete && IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		if upstreamMsg == "" {
 			upstreamMsg = fmt.Sprintf("xAI upstream returned status %d", resp.StatusCode)
 		}

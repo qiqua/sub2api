@@ -3,6 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"reflect"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -18,18 +21,30 @@ func NewScheduledTestPlanRepository(db *sql.DB) service.ScheduledTestPlanReposit
 	return &scheduledTestPlanRepository{db: db}
 }
 
+const qualityPlanColumns = `id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at, quality_config, quality_epoch`
+
+type qualityPlanWriter interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func (r *scheduledTestPlanRepository) Create(ctx context.Context, plan *service.ScheduledTestPlan) (*service.ScheduledTestPlan, error) {
-	row := r.db.QueryRowContext(ctx, `
-		INSERT INTO scheduled_test_plans (account_id, model_id, cron_expression, enabled, max_results, auto_recover, next_run_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-		RETURNING id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at
-	`, plan.AccountID, plan.ModelID, plan.CronExpression, plan.Enabled, plan.MaxResults, plan.AutoRecover, plan.NextRunAt)
-	return scanPlan(row)
+	return insertScheduledPlan(ctx, r.db, plan)
+}
+
+func insertScheduledPlan(ctx context.Context, db qualityPlanWriter, plan *service.ScheduledTestPlan) (*service.ScheduledTestPlan, error) {
+	quality, err := qualityPlanJSON(plan)
+	if err != nil {
+		return nil, err
+	}
+	return scanPlan(db.QueryRowContext(ctx, `INSERT INTO scheduled_test_plans
+		(account_id,model_id,cron_expression,enabled,max_results,auto_recover,next_run_at,quality_config)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING `+qualityPlanColumns,
+		plan.AccountID, plan.ModelID, plan.CronExpression, plan.Enabled, plan.MaxResults, plan.AutoRecover, plan.NextRunAt, quality))
 }
 
 func (r *scheduledTestPlanRepository) GetByID(ctx context.Context, id int64) (*service.ScheduledTestPlan, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at
+		SELECT `+qualityPlanColumns+`
 		FROM scheduled_test_plans WHERE id = $1
 	`, id)
 	return scanPlan(row)
@@ -37,7 +52,7 @@ func (r *scheduledTestPlanRepository) GetByID(ctx context.Context, id int64) (*s
 
 func (r *scheduledTestPlanRepository) ListByAccountID(ctx context.Context, accountID int64) ([]*service.ScheduledTestPlan, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at
+		SELECT `+qualityPlanColumns+`
 		FROM scheduled_test_plans WHERE account_id = $1
 		ORDER BY created_at DESC
 	`, accountID)
@@ -50,7 +65,7 @@ func (r *scheduledTestPlanRepository) ListByAccountID(ctx context.Context, accou
 
 func (r *scheduledTestPlanRepository) ListDue(ctx context.Context, now time.Time) ([]*service.ScheduledTestPlan, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at
+		SELECT `+qualityPlanColumns+`
 		FROM scheduled_test_plans
 		WHERE enabled = true AND next_run_at <= $1
 		ORDER BY next_run_at ASC
@@ -63,23 +78,76 @@ func (r *scheduledTestPlanRepository) ListDue(ctx context.Context, now time.Time
 }
 
 func (r *scheduledTestPlanRepository) Update(ctx context.Context, plan *service.ScheduledTestPlan) (*service.ScheduledTestPlan, error) {
-	row := r.db.QueryRowContext(ctx, `
-		UPDATE scheduled_test_plans
-		SET model_id = $2, cron_expression = $3, enabled = $4, max_results = $5, auto_recover = $6, next_run_at = $7, updated_at = NOW()
-		WHERE id = $1
-		RETURNING id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at
-	`, plan.ID, plan.ModelID, plan.CronExpression, plan.Enabled, plan.MaxResults, plan.AutoRecover, plan.NextRunAt)
-	return scanPlan(row)
+	quality, err := qualityPlanJSON(plan)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	old, epoch, err := lockQualityPlan(ctx, tx, plan.ID)
+	if err != nil {
+		return nil, err
+	}
+	if old.QualityEpoch != plan.QualityEpoch {
+		return nil, service.ErrQualityConflict
+	}
+	if old.Quality != nil && old.Quality.Action == service.QualityActionEnableBPS && (old.ModelID != plan.ModelID || !reflect.DeepEqual(old.Quality, plan.Quality)) {
+		if err := releaseQualityBPSTx(ctx, tx, old, 0, epoch); err != nil {
+			return nil, err
+		}
+	}
+	p, err := scanPlan(tx.QueryRowContext(ctx, `UPDATE scheduled_test_plans
+		SET model_id=$2, cron_expression=$3, enabled=$4, max_results=$5, auto_recover=$6, next_run_at=$7, quality_config=$8::jsonb, updated_at=NOW()
+		WHERE id=$1 AND quality_epoch=$9 RETURNING `+qualityPlanColumns,
+		plan.ID, plan.ModelID, plan.CronExpression, plan.Enabled, plan.MaxResults, plan.AutoRecover, plan.NextRunAt, quality, plan.QualityEpoch))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrQualityConflict
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func (r *scheduledTestPlanRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM scheduled_test_plans WHERE id = $1`, id)
-	return err
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, epoch, err := lockQualityPlan(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if p.Quality != nil && p.Quality.Action == service.QualityActionEnableBPS {
+		if err := releaseQualityBPSTx(ctx, tx, p, 0, epoch); err != nil {
+			return err
+		}
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM scheduled_test_plans p WHERE id=$1 AND NOT EXISTS
+		(SELECT 1 FROM account_quality_holds h WHERE h.plan_id=p.id)`, id)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return service.ErrQualityConflict
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *scheduledTestPlanRepository) UpdateAfterRun(ctx context.Context, id int64, lastRunAt time.Time, nextRunAt time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
-		UPDATE scheduled_test_plans SET last_run_at = $2, next_run_at = $3, updated_at = NOW() WHERE id = $1
+		UPDATE scheduled_test_plans SET last_run_at = $2, next_run_at = $3, updated_at = NOW() WHERE id = $1 AND quality_config IS NULL
 	`, id, lastRunAt, nextRunAt)
 	return err
 }
@@ -161,11 +229,17 @@ type scannable interface {
 
 func scanPlan(row scannable) (*service.ScheduledTestPlan, error) {
 	p := &service.ScheduledTestPlan{}
+	var cfg []byte
 	if err := row.Scan(
 		&p.ID, &p.AccountID, &p.ModelID, &p.CronExpression, &p.Enabled, &p.MaxResults, &p.AutoRecover,
-		&p.LastRunAt, &p.NextRunAt, &p.CreatedAt, &p.UpdatedAt,
+		&p.LastRunAt, &p.NextRunAt, &p.CreatedAt, &p.UpdatedAt, &cfg, &p.QualityEpoch,
 	); err != nil {
 		return nil, err
+	}
+	if len(cfg) > 0 {
+		if err := json.Unmarshal(cfg, &p.Quality); err != nil {
+			return nil, err
+		}
 	}
 	return p, nil
 }

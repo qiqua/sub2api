@@ -932,7 +932,7 @@ SELECT
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 429), 0) AS upstream_429,
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 529), 0) AS upstream_529
 FROM ops_error_logs
-` + where
+` + where + ` AND ` + service.OpsHTTPAccuracyStatusSQL
 
 	if err := r.db.QueryRowContext(ctx, q, args...).Scan(
 		&errorTotal,

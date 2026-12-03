@@ -1047,8 +1047,15 @@ const (
 	ImageConcurrencyOverflowModeWait   = "wait"
 )
 
+type APIKeyQueueConfig struct {
+	MaxWaiting     int
+	TimeoutSeconds int
+}
+
 // GatewayConfig API网关相关配置
 type GatewayConfig struct {
+	// Loaded separately to reject values the general Viper decoder coerces to int.
+	APIKeyQueue APIKeyQueueConfig `mapstructure:"-"`
 	// MinOutputTokens is the minimum max_output_tokens used when
 	// converting Chat Completions or Anthropic requests to Responses.
 	MinOutputTokens int `mapstructure:"min_output_tokens"`
@@ -1999,10 +2006,15 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	trustedProxiesConfigured := viper.InConfig("server.trusted_proxies") ||
 		viper.IsSet("server.trusted_proxies") || trustedProxiesEnvConfigured
 
+	apiKeyQueue, err := loadAPIKeyQueueConfig()
+	if err != nil {
+		return nil, err
+	}
 	var cfg Config
 	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshal config error: %w", err)
 	}
+	cfg.Gateway.APIKeyQueue = apiKeyQueue
 	if trustedProxiesEnvConfigured {
 		cfg.Server.TrustedProxies = normalizeStringSlice(strings.Split(trustedProxiesEnv, ","))
 	}
@@ -2165,6 +2177,42 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+func loadAPIKeyQueueConfig() (APIKeyQueueConfig, error) {
+	// Look up the raw YAML mapping. A leaf lookup through Viper replaces an
+	// explicit YAML null with its default, losing the distinction from omission.
+	raw, present := viper.GetStringMap("gateway")["api_key_queue"]
+	queue, ok := raw.(map[string]any)
+	if present && !ok {
+		return APIKeyQueueConfig{}, fmt.Errorf("gateway.api_key_queue must be a mapping")
+	}
+	readInt := func(field string) (int, error) {
+		key := "gateway.api_key_queue." + field
+		if value, exists := os.LookupEnv("GATEWAY_API_KEY_QUEUE_" + strings.ToUpper(field)); exists {
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return 0, fmt.Errorf("%s must be a decimal integer in range", key)
+			}
+			return n, nil
+		}
+		value, exists := queue[field]
+		if !exists {
+			value = viper.Get(key)
+		}
+		n, ok := value.(int)
+		if !ok {
+			return 0, fmt.Errorf("%s must be an integer in range", key)
+		}
+		return n, nil
+	}
+	var cfg APIKeyQueueConfig
+	var err error
+	if cfg.MaxWaiting, err = readInt("max_waiting"); err != nil {
+		return APIKeyQueueConfig{}, err
+	}
+	cfg.TimeoutSeconds, err = readInt("timeout_seconds")
+	return cfg, err
 }
 
 func configureConfigSource(setConfigFile, addConfigPath func(string)) {
@@ -2730,6 +2778,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.sse_queue_max_bytes", int64(8*1024*1024))
 	viper.SetDefault("gateway.sse_event_max_bytes", int64(0))
 	viper.SetDefault("gateway.sse_event_max_lines", 4096)
+	viper.SetDefault("gateway.api_key_queue.max_waiting", 5)
+	viper.SetDefault("gateway.api_key_queue.timeout_seconds", 30)
 	viper.SetDefault("gateway.scheduling.sticky_session_max_waiting", 3)
 	viper.SetDefault("gateway.scheduling.sticky_session_wait_timeout", 120*time.Second)
 	viper.SetDefault("gateway.scheduling.fallback_wait_timeout", 30*time.Second)
@@ -3951,6 +4001,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.ModelsListCacheTTLSeconds < 10 || c.Gateway.ModelsListCacheTTLSeconds > 30 {
 		return fmt.Errorf("gateway.models_list_cache_ttl_seconds must be between 10-30")
+	}
+	if c.Gateway.APIKeyQueue.MaxWaiting < 0 {
+		return fmt.Errorf("gateway.api_key_queue.max_waiting must be non-negative")
+	}
+	if c.Gateway.APIKeyQueue.TimeoutSeconds <= 0 || int64(c.Gateway.APIKeyQueue.TimeoutSeconds) > math.MaxInt64/int64(time.Second) {
+		return fmt.Errorf("gateway.api_key_queue.timeout_seconds must be a positive number of seconds representable as a duration")
 	}
 	if c.Gateway.Scheduling.StickySessionMaxWaiting <= 0 {
 		return fmt.Errorf("gateway.scheduling.sticky_session_max_waiting must be positive")

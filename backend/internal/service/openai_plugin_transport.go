@@ -10,12 +10,18 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (*http.Response, error) {
 	if s.pluginManager != nil {
+		if err := s.qualityGuard.request(request, account.ID); err != nil { return nil, err }
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
 			return response, err
 		}
 	}
-	return s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	observation := s.oauth429.beginBusinessRequest(request, proxyURL, account)
+	response, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	if observation != nil {
+		s.oauth429.ObserveOAuth429HTTP(*observation, request, response, err)
+	}
+	return response, err
 }
 
 // doOpenAIAccountTestUpstream 让 OpenAI OAuth 账号测试与真实转发使用同一插件路径。

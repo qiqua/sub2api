@@ -152,6 +152,33 @@ func TestPasskeyLoginAuditUsesCanonicalLoginActionAndOmitsCredentialBody(t *test
 	require.Contains(t, auditBodyOmittedRoutes, route)
 }
 
+func TestOAuthImportRequestBodiesOmittedFromAudit(t *testing.T) {
+	repo := &auditCaptureRepository{}
+	svc := service.NewAuditLogService(repo, nil)
+	svc.Start()
+	r := gin.New()
+	r.Use(gin.HandlerFunc(NewAuditLogMiddleware(svc)))
+	for _, path := range []string{"/api/v1/admin/accounts/data", "/api/v1/admin/oauth-import-config/completed/openai"} {
+		r.POST(path, func(c *gin.Context) {
+			var payload map[string]string
+			require.NoError(t, c.ShouldBindJSON(&payload))
+			require.Equal(t, "sample-callback-code", payload["code"])
+			c.Status(http.StatusBadRequest)
+		})
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(`{"code":"sample-callback-code"}`))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	svc.Stop()
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	require.Len(t, repo.logs, 2)
+	for _, entry := range repo.logs {
+		require.Equal(t, http.StatusBadRequest, entry.StatusCode)
+		require.Equal(t, "<credential-bearing body omitted>", entry.RequestBody)
+	}
+}
+
 // Ollama 会话保存的请求体整体就是浏览器 Cookie 明文，键级脱敏清单曾漏掉裸键
 // "session"，必须走整体不入库路径，防止会话凭证长期留存在 audit_logs。
 func TestOllamaCloudUsageSessionRouteOmitsAuditBody(t *testing.T) {

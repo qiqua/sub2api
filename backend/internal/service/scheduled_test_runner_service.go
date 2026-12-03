@@ -20,6 +20,8 @@ type ScheduledTestRunnerService struct {
 	rateLimitSvc   *RateLimitService
 	settingSvc     *SettingService
 	cfg            *config.Config
+	workerContext  context.Context
+	stopWorkers    context.CancelFunc
 
 	cron      *cron.Cron
 	startOnce sync.Once
@@ -35,6 +37,10 @@ func NewScheduledTestRunnerService(
 	settingSvc *SettingService,
 	cfg *config.Config,
 ) *ScheduledTestRunnerService {
+	workerContext, stopWorkers := context.WithCancel(context.Background())
+	if scheduledSvc != nil && accountTestSvc != nil {
+		scheduledSvc.qualityProbe = accountTestSvc
+	}
 	return &ScheduledTestRunnerService{
 		planRepo:       planRepo,
 		scheduledSvc:   scheduledSvc,
@@ -42,6 +48,8 @@ func NewScheduledTestRunnerService(
 		rateLimitSvc:   rateLimitSvc,
 		settingSvc:     settingSvc,
 		cfg:            cfg,
+		workerContext:  workerContext,
+		stopWorkers:    stopWorkers,
 	}
 }
 
@@ -76,6 +84,9 @@ func (s *ScheduledTestRunnerService) Stop() {
 		return
 	}
 	s.stopOnce.Do(func() {
+		if s.stopWorkers != nil {
+			s.stopWorkers()
+		}
 		if s.cron != nil {
 			ctx := s.cron.Stop()
 			select {
@@ -93,9 +104,13 @@ func (s *ScheduledTestRunnerService) runScheduled() {
 	}
 
 	// Delay 10s so execution lands at ~:10 of each minute instead of :00.
-	time.Sleep(10 * time.Second)
+	select {
+	case <-s.workerContext.Done():
+		return
+	case <-time.After(10 * time.Second):
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(s.workerContext, 5*time.Minute)
 	defer cancel()
 
 	if !s.isScheduledAccountTestsEnabled(ctx) {
@@ -138,6 +153,12 @@ func (s *ScheduledTestRunnerService) isScheduledAccountTestsEnabled(ctx context.
 }
 
 func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *ScheduledTestPlan) {
+	if plan.Quality != nil {
+		if _, err := s.scheduledSvc.runQuality(ctx, plan, "scheduled"); err != nil {
+			logger.LegacyPrintf("service.scheduled_test_runner", "quality plan=%d: %v", plan.ID, err)
+		}
+		return
+	}
 	result, err := s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
 	if err != nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d RunTestBackground error: %v", plan.ID, err)

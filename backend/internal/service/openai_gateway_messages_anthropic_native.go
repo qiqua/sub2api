@@ -115,7 +115,11 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if complete && IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, ErrUpstreamContextRejection
+		}
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
 		}
@@ -363,6 +367,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	type scanEvent struct {
 		line string
 		err  error
+		contextStatus int
 	}
 	events := make(chan scanEvent, 16)
 	done := make(chan struct{})
@@ -384,14 +389,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	go func(scanBuf *sseScannerBuf64K) {
 		defer putSSEScannerBuf64K(scanBuf)
 		defer close(events)
-		for scanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			_ = sendEvent(scanEvent{err: err})
+		status, err := scanAnthropicPassthroughSSE(scanner, &lastReadAt, func(line string) bool {
+			return sendEvent(scanEvent{line: line})
+		})
+		if status != 0 || err != nil {
+			_ = sendEvent(scanEvent{contextStatus: status, err: err})
 		}
 	}(scanBuf)
 	defer close(done)
@@ -453,6 +455,10 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 						fmt.Errorf("stream usage incomplete: missing terminal event")
 				}
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), nil
+			}
+			if ev.contextStatus != 0 {
+				writeContextRejection(c, ev.contextStatus, "messages")
+				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), ErrUpstreamContextRejection
 			}
 			if ev.err != nil {
 				if sawTerminalEvent {

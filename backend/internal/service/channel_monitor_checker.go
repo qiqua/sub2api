@@ -71,6 +71,9 @@ func runCheckForModel(ctx context.Context, provider, endpoint, apiKey, model str
 	latency := time.Since(start)
 	latencyMs := int(latency / time.Millisecond)
 	res.LatencyMs = &latencyMs
+	// A proxy body-size limit is outside HTTP accuracy even when it is
+	// channel-specific. This does not determine whether the gateway retries.
+	res.excludeAvailability = statusCode == http.StatusRequestEntityTooLarge
 
 	if err != nil {
 		res.Status = MonitorStatusError
@@ -81,7 +84,8 @@ func runCheckForModel(ctx context.Context, provider, endpoint, apiKey, model str
 		// 错误路径：用 rawBody 而非 respText（gjson textPath 抽取在错误响应里通常为空，
 		// 会丢掉真正的上游错误信息，例如 `{"error":{"message":"No available accounts ..."}}`）。
 		res.Status = MonitorStatusError
-		bodySnippet := truncateForErrorBody(rawBody)
+		res.excludeAvailability = res.excludeAvailability || IsUpstreamContextRejection(statusCode, rawBody)
+		bodySnippet := truncateForErrorBody(string(rawBody))
 		res.Message = truncateMessage(sanitizeErrorMessage(fmt.Sprintf("upstream HTTP %d: %s", statusCode, bodySnippet)))
 		return res
 	}
@@ -280,32 +284,32 @@ func providerAdapterFor(provider, apiMode string) (providerAdapter, string, bool
 //
 // 返回值：
 //   - extractedText: 按 textPath 抽出的成功文本，仅在 status 2xx 时有意义；非 2xx 时通常为空串
-//   - rawBody: 完整响应体的字符串形式（已被 monitorResponseMaxBytes 截断），用于错误路径保留上游真实回包
+//   - rawBody: bounded response bytes used for diagnostics and error classification
 //   - status: HTTP 状态码
 //   - err: 网络 / 序列化错误
-func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt string, opts *CheckOptions) (extractedText, rawBody string, status int, err error) {
+func callProvider(ctx context.Context, provider, endpoint, apiKey, model, prompt string, opts *CheckOptions) (extractedText string, rawBody []byte, status int, err error) {
 	requestedAPIMode := checkAPIMode(opts)
 	if err := validateAPIMode(provider, requestedAPIMode); err != nil {
-		return "", "", 0, err
+		return "", nil, 0, err
 	}
 	adapter, apiMode, ok := providerAdapterFor(provider, requestedAPIMode)
 	if !ok {
-		return "", "", 0, fmt.Errorf("unsupported provider %q", provider)
+		return "", nil, 0, fmt.Errorf("unsupported provider %q", provider)
 	}
 	body, err := buildRequestBody(adapter, provider, apiMode, model, prompt, opts)
 	if err != nil {
-		return "", "", 0, err
+		return "", nil, 0, err
 	}
 	headers := mergeHeaders(adapter.buildHeaders(apiKey), opts)
 	full := joinURL(endpoint, monitorRequestPath(provider, endpoint, adapter, model))
 	respBytes, status, err := postRawJSON(ctx, full, body, headers)
 	if err != nil {
-		return "", "", status, err
+		return "", nil, status, err
 	}
 	if provider == MonitorProviderOpenAI && apiMode == MonitorAPIModeResponses {
-		return extractOpenAIResponsesText(respBytes), string(respBytes), status, nil
+		return extractOpenAIResponsesText(respBytes), respBytes, status, nil
 	}
-	return extractMonitorResponseText(adapter, respBytes), string(respBytes), status, nil
+	return extractMonitorResponseText(adapter, respBytes), respBytes, status, nil
 }
 
 func extractMonitorResponseText(adapter providerAdapter, respBytes []byte) string {
@@ -549,11 +553,26 @@ func postRawJSON(ctx context.Context, fullURL string, payload []byte, headers ma
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, monitorResponseMaxBytes))
+	respBody, err := readMonitorProbeResponse(resp)
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("read body: %w", err)
 	}
 	return respBody, resp.StatusCode, nil
+}
+
+func readMonitorProbeResponse(resp *http.Response) ([]byte, error) {
+	limit := int64(monitorResponseMaxBytes)
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusBadGateway:
+		// One extra byte distinguishes an exact-limit body from a valid JSON
+		// prefix of a larger response. Only the probe's normal read is used.
+		limit++
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err == nil && int64(len(body)) < limit && int64(len(body)) < resp.ContentLength {
+		err = io.ErrUnexpectedEOF
+	}
+	return body, err
 }
 
 // monitorRequestPath 返回探测请求路径。智谱按 endpoint 区分：

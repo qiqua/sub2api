@@ -505,7 +505,7 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) observeUpstreamActivity(msgTyp
 	if c == nil {
 		return
 	}
-	if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
+	if openAIWSPassthroughIsTerminalOutput(payload) {
 		c.disarmDeadline(0)
 		return
 	}
@@ -888,6 +888,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			responseBody = handshakeErr.Body
 		}
 		dialErr := &openAIWSDialError{StatusCode: statusCode, ResponseHeaders: cloneHeader(handshakeHeaders), ResponseBody: responseBody, Err: err}
+		if status := openAIWSDialContextRejectionStatus(dialErr); status != 0 {
+			return writeOpenAIWSContextRejection(c, status, nil, "", requestModel, 0, func(frame []byte) error {
+				writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
+				defer cancel()
+				return clientConn.Write(writeCtx, coderws.MessageText, frame)
+			})
+		}
 		if s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidWSDialError(dialErr) && !agentTaskRecoveryTried {
 			agentTaskRecoveryTried = true
 			if recoveryErr := s.recoverAgentIdentityTask(ctx, account, account.GetCredential("task_id")); recoveryErr != nil {
@@ -1104,6 +1111,19 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				payload = s.ReplaceModelInBody(payload, model)
 			}
 			out, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, model, payload)
+			if policyErr == nil && blocked == nil && (isResponseCreate || eventType == "session.update") {
+				wireModel := ""
+				if isResponseCreate {
+					wireModel = qualityJSONModel(out)
+				} else if session := gjson.GetBytes(out, "session"); session.IsObject() && !session.Get("model").Exists() {
+					wireModel = capturedSessionModel
+				} else {
+					wireModel = qualityJSONModel([]byte(session.Raw))
+				}
+				if err := s.qualityGuard.wsRoute(ctx, account, wireModel); err != nil {
+					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
+				}
+			}
 			// 多轮 passthrough usage：仅在成功（non-block / non-err）
 			// 的 response.create 帧上更新 usageMeta，使用
 			// filter 处理后的 payload，与首帧 policy-after-extract 语义
@@ -1143,6 +1163,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		},
 	}
 	upstreamFirstMessageSent := false
+	if err := s.qualityGuard.wsRoute(ctx, account, qualityJSONModel(firstClientMessage)); err != nil {
+		if hooks != nil && hooks.AfterTurn != nil {
+			hooks.AfterTurn(1, nil, err)
+		}
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
+	}
 	firstWriteCtx, cancelFirstWrite := context.WithTimeout(ctx, s.openAIWSWriteTimeout())
 	firstWriteErr := relayUpstreamFrameConn.WriteFrame(firstWriteCtx, coderws.MessageText, firstClientMessage)
 	cancelFirstWrite()
@@ -1257,7 +1283,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 			},
 			BeforeClientWrite: func(msgType coderws.MessageType, payload []byte) {
-				if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
+				if openAIWSPassthroughIsTerminalOutput(payload) {
 					turnLifecycle.beginTerminalWrite()
 				}
 			},
@@ -1266,11 +1292,14 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
 				}
-				if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
+				if openAIWSPassthroughIsTerminalOutput(payload) {
 					turnLifecycle.finishTerminalWrite(writeErr == nil, clientFrameConn.markTurnCompleted)
 				}
 			},
 			BeforeRelayCancel: func(exit openaiwsv2.RelayExit) {
+				if hooks != nil && hooks.CancelPendingAdmission != nil {
+					hooks.CancelPendingAdmission()
+				}
 				if context.Cause(ctx) != nil {
 					return
 				}
@@ -1286,10 +1315,23 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_ = clientConn.CloseNow()
 			},
 			BeforeWriteClient: func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error {
+				// The relay also recognizes binary JSON terminals. Only inspect bounded
+				// binary frames for request rejection; all other binary data stays opaque.
+				if msgType != coderws.MessageText && (msgType != coderws.MessageBinary || len(payload) > upstreamContextEvidenceLimit) {
+					return nil
+				}
+				eventType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())
+				if status := openAIWSContextRejectionStatus(eventType, payload); status != 0 {
+					model, _ := usageMeta.turnModels(requestModel)
+					return writeOpenAIWSContextRejection(c, status, payload, "", model, 0, func(frame []byte) error {
+						writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
+						defer cancel()
+						return clientConn.Write(writeCtx, coderws.MessageText, frame)
+					})
+				}
 				if msgType != coderws.MessageText {
 					return nil
 				}
-				eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
 				if eventType == "response.created" {
 					failureAccountSideEffectsApplied = false
 				}
@@ -1480,6 +1522,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 }
 
 func openAIWSPassthroughRelayClientClose(exit openaiwsv2.RelayExit, completedTurns int) (coderws.StatusCode, string, bool) {
+	if errors.Is(exit.Err, ErrUpstreamContextRejection) {
+		return coderws.StatusNormalClosure, "", true
+	}
 	var closeErr *OpenAIWSClientCloseError
 	if errors.As(exit.Err, &closeErr) {
 		return closeErr.StatusCode(), closeErr.Reason(), true

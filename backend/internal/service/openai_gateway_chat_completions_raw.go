@@ -221,7 +221,11 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 
 	// 7. Handle error response with failover
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if complete && IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		if account.Platform == PlatformGrok {
 			kind := "http_error"
 			if s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody) {
@@ -369,6 +373,10 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
+			if gjson.Get(payload, "error").IsObject() && contextRejectionEventStatus([]byte(payload), "error") != 0 {
+				writeContextRejection(c, resp.StatusCode, "chat")
+				return nil, ErrUpstreamContextRejection
+			}
 			terminal.ObserveDataLine(trimmedPayload)
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))

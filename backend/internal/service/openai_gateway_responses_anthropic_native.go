@@ -133,6 +133,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
+		if peekUpstreamContextRejection(resp) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
@@ -230,6 +234,10 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return nil, ErrUpstreamContextRejection
+		}
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break
@@ -487,6 +495,10 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "responses")
+			return resultWithUsage(), ErrUpstreamContextRejection
+		}
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break

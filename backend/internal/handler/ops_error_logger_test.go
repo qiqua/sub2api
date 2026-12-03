@@ -752,6 +752,71 @@ func TestLogOpsStreamError_RecordsOneFailurePerWebSocketTurn(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, second.entry.StatusCode)
 }
 
+func TestOpsErrorLoggerContextRejectionRequiresRendererMarker(t *testing.T) {
+	for _, marked := range []bool{true, false} {
+		setupOpsErrorLogTestQueue(t, 1)
+		router := gin.New()
+		ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		router.Use(OpsErrorLoggerMiddleware(ops))
+		router.POST("/v1/responses", func(c *gin.Context) {
+			c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{UpstreamStatusCode: 429}})
+			service.SetOpsUpstreamError(c, 502, "Bad Gateway", `{"error":{"code":"context_length_exceeded"}}`)
+			if marked {
+				writeContextRejectionForTest(c, 502)
+				return
+			}
+			c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"code": "context_length_exceeded", "message": "untrusted"}})
+		})
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/responses", nil))
+		require.EqualValues(t, 1, OpsErrorLogQueueLength())
+		entry := (<-opsErrorLogQueue).entry
+		require.Equal(t, marked, entry.IsBusinessLimited)
+		if marked {
+			require.Equal(t, "client", entry.ErrorOwner)
+			require.Equal(t, "request", entry.ErrorPhase)
+			require.Equal(t, "context_limit", entry.ErrorType)
+			require.Equal(t, 400, entry.StatusCode)
+			require.Equal(t, 502, *entry.UpstreamStatusCode)
+		} else {
+			require.Equal(t, "provider", entry.ErrorOwner)
+		}
+	}
+}
+
+// Renderer contract for a plain HTTP rejection. The renderer lives in service.
+func writeContextRejectionForTest(c *gin.Context, status int) {
+	c.Set(service.OpsContextRejectionKey, true)
+	service.SetOpsUpstreamError(c, status, "", "")
+	c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "context_length_exceeded"}})
+}
+
+func TestOpsErrorLoggerContextRejectionTurnSnapshot(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 3)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := gin.New()
+	router.Use(OpsErrorLoggerMiddleware(ops))
+	router.GET("/v1/responses", func(c *gin.Context) {
+		service.SetOpenAIClientTransport(c, service.OpenAIClientTransportWS)
+		service.BeginOpsStreamTurn(c, 1)
+		c.Set(service.OpsContextRejectionKey, true)
+		service.SetOpsUpstreamError(c, 422, "", "")
+		service.MarkOpsStreamErrorValue(c, service.OpsStreamError{RequestScoped: true, ErrType: "invalid_request_error", Code: "context_length_exceeded", IntendedStatus: 400})
+		service.BeginOpsStreamTurn(c, 2)
+		service.SetOpsUpstreamError(c, 502, "Bad Gateway", "context_length_exceeded")
+		service.MarkOpsStreamFailure(c, "upstream_error", "bad_gateway", "Bad Gateway", 502)
+		c.Status(http.StatusSwitchingProtocols)
+	})
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/responses", nil))
+	require.EqualValues(t, 2, OpsErrorLogQueueLength())
+	first, second := (<-opsErrorLogQueue).entry, (<-opsErrorLogQueue).entry
+	require.True(t, first.IsBusinessLimited)
+	require.Equal(t, "context_limit", first.ErrorType)
+	require.Equal(t, 422, *first.UpstreamStatusCode)
+	require.Equal(t, "provider", second.ErrorOwner)
+	require.False(t, second.IsBusinessLimited)
+	require.Equal(t, 502, *second.UpstreamStatusCode)
+}
+
 func TestIsKnownOpsErrorType(t *testing.T) {
 	known := []string{
 		"invalid_request_error",

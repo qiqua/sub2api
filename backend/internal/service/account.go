@@ -192,7 +192,13 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
-	if !a.IsActive() || !a.Schedulable {
+	return a.Schedulable && a.meetsSchedulingConditions()
+}
+
+// Recovery may have permission to probe a quality-owned pause. The other
+// scheduling conditions still apply before it can send a quiz.
+func (a *Account) meetsSchedulingConditions() bool {
+	if !a.IsActive() {
 		return false
 	}
 	now := time.Now()
@@ -968,6 +974,18 @@ func resolveRequestedModelInMapping(mapping map[string]string, requestedModel st
 // per-(账号,模型) 30 分钟冷却；带 [1m] 上下文后缀的写法先归一化再比对。
 func (a *Account) IsModelSupported(requestedModel string) bool {
 	return supportsOpenAIRequestModel(a, requestedModel, false)
+}
+
+func (a *Account) qualitySelectionModel(requested string) string {
+	if a == nil {
+		return ""
+	}
+	if a.IsBedrock() {
+		if resolved, ok := ResolveBedrockModelID(a, requested); ok {
+			return resolved
+		}
+	}
+	return resolveAccountUpstreamModel(a, requested)
 }
 
 func (a *Account) isModelMappingSupported(requestedModel string) bool {

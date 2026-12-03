@@ -110,6 +110,68 @@ func TestLoadRequestBodyMemoryBudget(t *testing.T) {
 	})
 }
 
+func TestLoadAPIKeyQueue(t *testing.T) {
+	const maxWaitingEnv = "GATEWAY_API_KEY_QUEUE_MAX_WAITING"
+	const timeoutEnv = "GATEWAY_API_KEY_QUEUE_TIMEOUT_SECONDS"
+	for _, tc := range []struct {
+		name    string
+		queue   string
+		env     map[string]string
+		want    APIKeyQueueConfig
+		wantErr string
+	}{
+		{name: "defaults", want: APIKeyQueueConfig{MaxWaiting: 5, TimeoutSeconds: 30}},
+		{name: "yaml", queue: "{max_waiting: 0, timeout_seconds: 12}", want: APIKeyQueueConfig{TimeoutSeconds: 12}},
+		{name: "partial yaml", queue: "{max_waiting: 7}", want: APIKeyQueueConfig{MaxWaiting: 7, TimeoutSeconds: 30}},
+		{name: "env overrides yaml", queue: "{max_waiting: 8, timeout_seconds: 15}", env: map[string]string{maxWaitingEnv: "0"}, want: APIKeyQueueConfig{TimeoutSeconds: 15}},
+		{name: "decimal env", env: map[string]string{maxWaitingEnv: "09", timeoutEnv: "18"}, want: APIKeyQueueConfig{MaxWaiting: 9, TimeoutSeconds: 18}},
+		{name: "negative queue", queue: "{max_waiting: -1}", wantErr: "max_waiting"},
+		{name: "disabled still requires timeout", queue: "{max_waiting: 0, timeout_seconds: 0}", wantErr: "timeout_seconds"},
+		{name: "fraction", queue: "{max_waiting: 1.5}", wantErr: "max_waiting"},
+		{name: "integral float", queue: "{timeout_seconds: 1.0}", wantErr: "timeout_seconds"},
+		{name: "bool", queue: "{timeout_seconds: true}", wantErr: "timeout_seconds"},
+		{name: "string", queue: "{max_waiting: '5'}", wantErr: "max_waiting"},
+		{name: "list", queue: "{max_waiting: [2]}", wantErr: "max_waiting"},
+		{name: "mapping", queue: "{timeout_seconds: {value: 2}}", wantErr: "timeout_seconds"},
+		{name: "null field", queue: "{max_waiting: null}", wantErr: "max_waiting"},
+		{name: "null queue", queue: "null", wantErr: "gateway.api_key_queue must be a mapping"},
+		{name: "yaml overflow", queue: "{max_waiting: 9223372036854775808}", wantErr: "max_waiting"},
+		{name: "duration overflow", queue: "{timeout_seconds: 9223372037}", wantErr: "timeout_seconds"},
+		{name: "negative env", env: map[string]string{timeoutEnv: "-1"}, wantErr: "timeout_seconds"},
+		{name: "empty env", env: map[string]string{maxWaitingEnv: ""}, wantErr: "max_waiting"},
+		{name: "fractional env", env: map[string]string{timeoutEnv: "1.5"}, wantErr: "timeout_seconds"},
+		{name: "invalid env overrides yaml", queue: "{max_waiting: 4}", env: map[string]string{maxWaitingEnv: "NaN"}, wantErr: "max_waiting"},
+		{name: "env overflow", env: map[string]string{timeoutEnv: "18446744073709551616"}, wantErr: "timeout_seconds"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetViperWithJWTSecret(t)
+			for _, key := range []string{maxWaitingEnv, timeoutEnv} {
+				t.Setenv(key, "") // Restore the caller's environment on cleanup.
+				require.NoError(t, os.Unsetenv(key))
+			}
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+			body := "gateway:\n  min_output_tokens: 64\n"
+			if tc.queue != "" {
+				body += "  api_key_queue: " + tc.queue + "\n"
+			}
+			configFile := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(configFile, []byte(body), 0600))
+			t.Setenv("CONFIG_FILE", configFile)
+			cfg, err := Load()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Nil(t, cfg)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.Gateway.APIKeyQueue)
+			require.Equal(t, 64, cfg.Gateway.MinOutputTokens)
+		})
+	}
+}
+
 func TestLoadDefaultModelsListReadMaxBytes(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()

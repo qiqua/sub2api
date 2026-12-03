@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"math"
+
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 
@@ -123,6 +125,11 @@ func (APIKey) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("Start time of the current 7d rate limit window"),
+		field.Int("concurrency_limit").
+			SchemaType(map[string]string{dialect.Postgres: "integer"}).
+			Range(0, math.MaxInt32).
+			Default(0).
+			Comment("Maximum concurrent requests for this API key (0 = unlimited)"),
 	}
 }
 

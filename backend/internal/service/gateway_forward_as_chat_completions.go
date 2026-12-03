@@ -165,6 +165,10 @@ func (s *GatewayService) ForwardAsChatCompletions(
 
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {
+		if peekUpstreamContextRejection(resp) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		respBody, _ := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
@@ -289,6 +293,10 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		observer.ObserveAnthropic([]byte(payload))
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
@@ -540,6 +548,10 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return resultWithUsage(), ErrUpstreamContextRejection
+		}
 		// Forward received usage regardless of the client stream_options.
 		// The intermediate Responses converter synthesizes usage even when absent.
 		ccState.IncludeUsage = ccState.IncludeUsage || anthropicChatStreamHasUsage(&event, payload)

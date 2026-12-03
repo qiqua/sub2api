@@ -47,6 +47,7 @@ func RegisterAdminRoutes(
 
 		// 账号管理
 		registerAccountRoutes(admin, h, stepUpAuth)
+		registerAccountOperationsRoutes(admin, h.Admin)
 
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)
@@ -120,6 +121,7 @@ func RegisterAdminRoutes(
 		// 渠道监控
 		registerChannelMonitorRoutes(admin, h, settingService)
 		registerChannelMonitorV2Routes(admin, h, settingService)
+		registerChannelMonitorV3Routes(admin, h, settingService)
 
 		// 风控中心
 		registerContentModerationRoutes(admin, h)
@@ -750,6 +752,11 @@ func registerScheduledTestRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		plans.PUT("/:id", h.Admin.ScheduledTest.Update)
 		plans.DELETE("/:id", h.Admin.ScheduledTest.Delete)
 		plans.GET("/:id/results", h.Admin.ScheduledTest.ListResults)
+		plans.POST("/:id/quality-run", h.Admin.ScheduledTest.RunQualityNow)
+		plans.GET("/:id/quality-runs", h.Admin.ScheduledTest.ListQualityRuns)
+		plans.GET("/:id/quality-actions", h.Admin.ScheduledTest.ListQualityActions)
+		plans.GET("/:id/quality-holds", h.Admin.ScheduledTest.ListQualityHolds)
+		plans.POST("/:id/quality-release", h.Admin.ScheduledTest.ReleaseQuality)
 	}
 	// Nested under accounts
 	admin.GET("/accounts/:id/scheduled-test-plans", h.Admin.ScheduledTest.ListByAccount)
@@ -908,7 +915,7 @@ func channelMonitorModeV2Guard(settingService *service.SettingService) gin.Handl
 			c.Abort()
 			return
 		}
-		if !rt.PassiveAggregationAllowed() {
+		if rt.Mode != service.ChannelMonitorModeV2 {
 			response.ErrorFrom(c, service.ErrChannelMonitorModeMismatch)
 			c.Abort()
 			return

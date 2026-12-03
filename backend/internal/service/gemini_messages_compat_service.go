@@ -58,6 +58,7 @@ const geminiDummyThoughtSignature = "skip_thought_signature_validator"
 
 type GeminiMessagesCompatService struct {
 	accountRepo               AccountRepository
+	qualityGuard              *accountQualityRouteGuard
 	groupRepo                 GroupRepository
 	cache                     GatewayCache
 	schedulerSnapshot         *SchedulerSnapshotService
@@ -99,7 +100,8 @@ func NewGeminiMessagesCompatService(
 		schedulerSnapshot:         schedulerSnapshot,
 		tokenProvider:             tokenProvider,
 		rateLimitService:          rateLimitService,
-		httpUpstream:              httpUpstream,
+		qualityGuard:              &accountQualityRouteGuard{accountRepo},
+		httpUpstream:              qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
 		antigravityGatewayService: antigravityGatewayService,
 		cfg:                       cfg,
 		responseHeaderFilter:      compileResponseHeaderFilter(cfg),
@@ -116,6 +118,7 @@ func (s *GeminiMessagesCompatService) SelectAccountForModel(ctx context.Context,
 }
 
 func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = withQualityRouteGroup(ctx, groupID)
 	// 1. 确定目标平台和调度模式
 	// Determine target platform and scheduling mode
 	platform, useMixedScheduling, hasForcePlatform, err := s.resolvePlatformAndSchedulingMode(ctx, groupID)
@@ -156,13 +159,21 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 		return nil, errors.New("no available Gemini accounts")
 	}
 
+	selected, err = s.hydrateSelectedAccount(ctx, selected)
+	if err != nil {
+		return nil, err
+	}
+	if s.qualityGuard.route(ctx, selected, qualityRouteGroup(ctx), schedulerQualityModel(ctx, selected, requestedModel)) != nil {
+		return nil, ErrNoAvailableAccounts
+	}
+
 	// 5. 设置粘性会话绑定
 	// Set sticky session binding
 	if sessionHash != "" {
 		_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, selected.ID, geminiStickySessionTTL)
 	}
 
-	return s.hydrateSelectedAccount(ctx, selected)
+	return selected, nil
 }
 
 // resolvePlatformAndSchedulingMode 解析目标平台和调度模式。
@@ -223,7 +234,7 @@ func (s *GeminiMessagesCompatService) tryStickySessionHit(
 	}
 
 	account, err := s.getSchedulableAccount(ctx, accountID)
-	if err != nil {
+	if err != nil || account == nil || account.ID != accountID {
 		return nil
 	}
 
@@ -270,6 +281,9 @@ func (s *GeminiMessagesCompatService) isAccountUsableForRequestWithPrecheck(
 	// 检查模型调度能力
 	// Check model scheduling capability
 	if !account.IsSchedulableForModelWithContext(ctx, requestedModel) {
+		return false
+	}
+	if err := s.qualityGuard.route(ctx, account, qualityRouteGroup(ctx), schedulerQualityModel(ctx, account, requestedModel)); err != nil {
 		return false
 	}
 
@@ -449,7 +463,7 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	if hydrated == nil {
+	if hydrated == nil || hydrated.ID != account.ID {
 		return nil, fmt.Errorf("selected gemini account %d not found during hydration", account.ID)
 	}
 	return hydrated, nil
@@ -531,6 +545,7 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	ctx = withQualityConsumerGroup(ctx, c)
 	beginUpstreamResponseModelObservation(c)
 	beginGeminiImageOutputObservation(c)
 	startTime := time.Now()
@@ -1094,6 +1109,7 @@ func isGeminiSignatureRelatedError(respBody []byte) bool {
 }
 
 func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte) (*ForwardResult, error) {
+	ctx = withQualityConsumerGroup(ctx, c)
 	beginUpstreamResponseModelObservation(c)
 	beginGeminiImageOutputObservation(c)
 	startTime := time.Now()

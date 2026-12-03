@@ -211,6 +211,10 @@ func (c *liveTestConcurrencyCache) AcquireLiveLease(
 	return true, nil
 }
 
+func (c *liveTestConcurrencyCache) TransferLiveLease(context.Context, int64, int64, int64, string, string, bool) (bool, error) {
+	return true, nil
+}
+
 func (c *liveTestConcurrencyCache) RefreshLiveLease(
 	context.Context,
 	int64,
@@ -375,6 +379,7 @@ func TestProxyLiveSidebandForwardsTextAndBinary(t *testing.T) {
 	service := &OpenAIGatewayService{
 		accountRepo:               &liveTestAccountRepo{account: account},
 		cache:                     store,
+		concurrencyService:        NewConcurrencyService(&liveTestConcurrencyCache{}),
 		openaiWSPassthroughDialer: dialer,
 		liveAttestationCipher:     attestationCipher,
 	}

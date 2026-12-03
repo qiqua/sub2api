@@ -9,6 +9,20 @@ import (
 const DefaultUpstreamDrainTimeout = 180 * time.Second
 
 type upstreamDrainKey struct{}
+type requiredUpstreamCancellationKey struct{}
+
+// WithRequiredUpstreamCancellation binds forwarding to a distributed admission
+// lease. Billing can still settle reported usage after this context is canceled.
+func WithRequiredUpstreamCancellation(ctx context.Context) context.Context {
+	return WithRequiredUpstreamCancellationWhen(ctx, func() bool { return true })
+}
+
+// A WebSocket connection can acquire and release hard capacity between turns.
+// The check is evaluated for the particular outbound attempt, not at upgrade.
+func WithRequiredUpstreamCancellationWhen(ctx context.Context, required func() bool) context.Context {
+	return context.WithValue(ctx, requiredUpstreamCancellationKey{}, required)
+}
+
 type upstreamDrainPolicy struct {
 	client  context.Context
 	timeout time.Duration
@@ -21,6 +35,9 @@ type upstreamDrainPolicy struct {
 func DetachUpstreamContext(ctx context.Context, timeout ...time.Duration) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if required, _ := ctx.Value(requiredUpstreamCancellationKey{}).(func() bool); required != nil && required() {
+		return ctx
 	}
 	policy := upstreamDrainPolicy{client: ctx}
 	if previous, ok := ctx.Value(upstreamDrainKey{}).(upstreamDrainPolicy); ok {

@@ -158,6 +158,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		"poll_url":   pollURL,
 	})
 
+	service.ReleaseAPIKeyAdmission(c.Request.Context())
 	go h.run(task.ID, platform, taskCtx, recorder, cancel)
 }
 
@@ -268,6 +269,12 @@ func (h *AsyncImageHandler) executeWithGateway(platform string, c *gin.Context) 
 	if c.Writer.Written() {
 		return
 	}
+	middleware2.WithAPIKeyInferenceAdmission(c, h.openAI.apiKeyService, h.openAI.subscriptionService, h.openAI.cfg, func(c *gin.Context) {
+		h.forwardAdmittedImageTask(platform, c, bound)
+	})
+}
+
+func (h *AsyncImageHandler) forwardAdmittedImageTask(platform string, c *gin.Context, bound imageTaskGrant) {
 	fresh, ok := imageTaskAuthenticatedKey(c)
 	if !ok || fresh.ID != bound.keyID || fresh.UserID != bound.userID ||
 		fresh.GroupID == nil || *fresh.GroupID != bound.primaryID || fresh.Group == nil ||
@@ -383,7 +390,7 @@ func newAsyncImageContext(c *gin.Context, body []byte, timeoutDuration time.Dura
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	base := context.WithoutCancel(retained)
+	base := service.WithoutAPIKeyAdmission(context.WithoutCancel(retained))
 	executionCtx, cancelExecution := context.WithTimeout(base, timeoutDuration)
 	cancel := func() {
 		cancelExecution()

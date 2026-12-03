@@ -1796,7 +1796,7 @@ func TestOpenAIGatewayService_APIKeyPassthrough_ContextWindow502DoesNotFailover(
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(nil))
 
-	const upstreamBody = `{"error":{"message":"Your input exceeds the context window of this model. Please adjust your input and try again.","type":"upstream_error"}}`
+	const upstreamBody = `{"error":{"message":"private upstream detail","code":"context_length_exceeded","type":"upstream_error"}}`
 	body := &passthroughCloseTrackingReadCloser{Reader: strings.NewReader(upstreamBody)}
 	svc := &OpenAIGatewayService{
 		cfg: &config.Config{Gateway: config.GatewayConfig{ForceCodexCLI: false}},
@@ -1815,12 +1815,13 @@ func TestOpenAIGatewayService_APIKeyPassthrough_ContextWindow502DoesNotFailover(
 	result, err := svc.Forward(context.Background(), c, account, []byte(`{"model":"gpt-5.2","input":"hello"}`))
 
 	require.Nil(t, result)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrUpstreamContextRejection)
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr), "context-window errors are deterministic request failures")
 	require.True(t, c.Writer.Written())
-	require.Equal(t, http.StatusBadGateway, rec.Code)
-	require.Contains(t, rec.Body.String(), "exceeds the context window")
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "context_length_exceeded", gjson.GetBytes(rec.Body.Bytes(), "error.code").String())
+	require.NotContains(t, rec.Body.String(), "private upstream detail")
 	require.True(t, body.closed)
 }
 

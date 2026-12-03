@@ -139,6 +139,7 @@ func TestScopedCodexImportIdempotencySeparatesKeysAndPolicy(t *testing.T) {
 	service.SetDefaultIdempotencyCoordinator(service.NewIdempotencyCoordinator(repo, service.DefaultIdempotencyConfig()))
 	memory := &scopedCodexMemoryService{codexImportMemoryAdminService: newCodexImportMemoryAdminService(nil)}
 	h := &AccountHandler{adminService: memory}
+	h.SetOAuthImportConfigRepository(testOAuthImportRepository{admin: memory})
 	principal := &adminaccess.Principal{KeyID: "aaaaaaaaaaaaaaaaaaaaaaaa", Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials", "accounts.schedule", "accounts.network"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}}}}}
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -178,7 +179,8 @@ func TestScopedCodexImportIdempotencySeparatesKeysAndPolicy(t *testing.T) {
 	memory.err = nil
 	full := call()
 	require.Empty(t, full.Header().Get("X-Idempotency-Replayed"))
-	require.Len(t, memory.createdAccounts, 3)
+	require.Contains(t, full.Body.String(), `"skipped":1`)
+	require.Len(t, memory.createdAccounts, 2)
 	for _, record := range repo.data {
 		require.LessOrEqual(t, len(record.Scope), 128, "生产数据库 scope 最大长度")
 	}

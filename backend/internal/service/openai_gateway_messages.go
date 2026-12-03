@@ -33,6 +33,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (*OpenAIForwardResult, error) {
+	ctx = withQualityConsumerGroup(ctx, c)
 	// 工具 Schema 清洗必须先于所有分流：下游每条路径（原生 Anthropic 直通、
 	// Chat Completions 转换、Responses 转换）都会把 tools 原样带给上游，而
 	// xAI / Moonshot 等严格校验方会因 input_schema 里的 required:null 或
@@ -48,6 +49,9 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	// Web Search 模拟：Chat Completions 转换会丢掉 web_search 工具，纯 web_search
 	// 请求在此直接调用搜索 API 构造 Anthropic 响应，不访问上游。
 	if groupID := getOpenAIGroupIDFromContext(c); shouldEmulateWebSearchFor(ctx, s.settingService, s.channelService, account, &groupID, body) {
+		if err := s.qualityGuard.route(ctx, account, qualityRouteGroup(ctx), resolveMappedUpstreamModel(account, body, defaultMappedModel)); err != nil {
+			return nil, err
+		}
 		stream := gjson.GetBytes(body, "stream").Bool()
 		res, err := writeEmulatedWebSearch(ctx, c, account, body, gjson.GetBytes(body, "model").String(), stream)
 		if err != nil {
@@ -98,6 +102,9 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	// 2. Model mapping
 	billingModel := resolveOpenAIForwardModel(account, normalizedModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	if err := s.rejectExcelBPSCompat(ctx, c, account, upstreamModel, writeAnthropicError); err != nil {
+		return nil, err
+	}
 	if err := validateGPT61RawEffort(body, upstreamModel); err != nil {
 		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
@@ -484,7 +491,11 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if complete && IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, ErrUpstreamContextRejection
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			expectedTaskID := account.GetCredential("task_id")
 			if err := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); err != nil {
@@ -608,7 +619,7 @@ func (s *OpenAIGatewayService) handleAnthropicErrorResponse(
 	account *Account,
 	requestedModel ...string,
 ) (*OpenAIForwardResult, error) {
-	return s.handleCompatErrorResponse(resp, c, account, writeAnthropicError, requestedModel...)
+	return s.handleCompatErrorResponse(resp, c, account, "messages", writeAnthropicError, requestedModel...)
 }
 
 // handleAnthropicBufferedStreamingResponse reads all Responses SSE events from
@@ -630,6 +641,10 @@ func (s *OpenAIGatewayService) handleAnthropicBufferedStreamingResponse(
 
 	finalResponse, usage, acc, prior, err := s.readOpenAICompatBufferedTerminal(resp, c, account, "openai messages buffered", requestID)
 	if err != nil {
+		if errors.Is(err, ErrUpstreamContextRejection) {
+			writeContextRejection(c, resp.StatusCode, "messages")
+			return nil, ErrUpstreamContextRejection
+		}
 		var readErr *openAICompatBufferedReadError
 		if errors.As(err, &readErr) && readErr != nil {
 			return nil, readErr.cause
@@ -943,6 +958,9 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 					outputSlots.Observe([]byte(payload))
 					var event apicompat.ResponsesStreamEvent
 					if err := json.Unmarshal([]byte(payload), &event); err == nil {
+						if (event.Type == "error" || event.Type == "response.failed") && contextRejectionEventStatus([]byte(frame.Data), frame.EventType) != 0 {
+							return nil, usage, acc, prior, ErrUpstreamContextRejection
+						}
 						s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 						acc.ProcessEvent(&event)
 						recordPrior(&event)
@@ -992,6 +1010,9 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 					zap.String("request_id", requestID),
 				)
 				continue
+			}
+			if (event.Type == "error" || event.Type == "response.failed") && contextRejectionEventStatus([]byte(frame.Data), frame.EventType) != 0 {
+				return nil, usage, acc, prior, ErrUpstreamContextRejection
 			}
 			s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 
@@ -1316,6 +1337,15 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
+		wireType := frame.EventType
+		if wireType == "" {
+			wireType = gjson.Get(frame.Data, "type").Str
+		}
+		if (wireType == "error" || wireType == "response.failed") && contextRejectionEventStatus([]byte(frame.Data), frame.EventType) != 0 {
+			writeContextRejection(c, resp.StatusCode, "messages")
+			streamNonFailoverErr = ErrUpstreamContextRejection
+			return true
+		}
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
 		return processDataLine(payload)
 	}

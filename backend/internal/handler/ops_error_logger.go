@@ -1119,6 +1119,12 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 		if status < 400 {
+			// The SSE capture sees the rendered 400, whereas the renderer snapshot
+			// retains the actual upstream status. WS snapshots belong to each turn.
+			if marked, ok := service.GetOpsStreamError(c); ok && marked.ContextRejection {
+				logOpsStreamError(c, ops, status)
+				return
+			}
 			if parsed.StreamFailure {
 				status = inferStreamFailureStatus(c, parsed)
 			} else {
@@ -1139,7 +1145,8 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		}
 
 		// Skip logging if a passthrough rule with skip_monitoring=true matched.
-		if shouldSkipFinalOpsFailure(c) {
+		contextRejection := c.GetBool(service.OpsContextRejectionKey) && service.GetOpenAIClientTransport(c) != service.OpenAIClientTransportWS
+		if !contextRejection && shouldSkipFinalOpsFailure(c) {
 			return
 		}
 
@@ -1262,6 +1269,9 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 		suppressOpsUpstreamAttributionForLocalModelConfiguration(c, entry)
+		if contextRejection {
+			applyOpsContextRejection(entry, c.GetInt(service.OpsUpstreamStatusCodeKey))
+		}
 
 		if apiKey != nil {
 			entry.APIKeyID = &apiKey.ID
@@ -1571,6 +1581,13 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	if streamErr.Turn > 0 && !streamErr.RequestScoped {
 		applyOpsStreamErrorSnapshot(entry, streamErr)
 	}
+	if streamErr.ContextRejection {
+		applyOpsContextRejection(entry, streamErr.UpstreamStatus)
+		if streamErr.AccountID > 0 {
+			entry.AccountID = &streamErr.AccountID
+		}
+		entry.UpstreamModel = streamErr.UpstreamModel
+	}
 
 	if apiKey != nil {
 		entry.APIKeyID = &apiKey.ID
@@ -1591,6 +1608,18 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	}
 
 	enqueueOpsErrorLog(ops, entry)
+}
+
+func applyOpsContextRejection(entry *service.OpsInsertErrorLogInput, upstreamStatus int) {
+	entry.ErrorType = service.OpsContextLimitType
+	entry.StatusCode = http.StatusBadRequest
+	entry.Severity = classifyOpsSeverity("invalid_request_error", http.StatusBadRequest)
+	entry.ErrorPhase, entry.ErrorOwner, entry.ErrorSource = "request", "client", "client_request"
+	entry.IsBusinessLimited = true
+	entry.UpstreamStatusCode = nil
+	if upstreamStatus > 0 {
+		entry.UpstreamStatusCode = &upstreamStatus
+	}
 }
 
 func applyOpsStreamErrorSnapshot(entry *service.OpsInsertErrorLogInput, streamErr service.OpsStreamError) {

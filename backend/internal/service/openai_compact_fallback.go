@@ -14,8 +14,9 @@ import (
 )
 
 type openAICompactFallbackSignal struct {
-	payload []byte
-	message string
+	payload       []byte
+	message       string
+	contextStatus int
 }
 
 func (e *openAICompactFallbackSignal) Error() string {
@@ -43,6 +44,16 @@ func newOpenAICompactFallbackSignal(c *gin.Context, payload []byte, message stri
 		payload: append([]byte(nil), payload...),
 		message: sanitizeUpstreamErrorMessage(strings.TrimSpace(message)),
 	}
+}
+
+// Callers have classified a complete stream error. Only an explicit, unwritten
+// compact request can defer rendering while Forward checks its fallback target.
+func compactOrWriteContextRejection(c *gin.Context, status int, payload []byte) error {
+	if isExplicitOpenAICompactContext(c) && !c.Writer.Written() {
+		return &openAICompactFallbackSignal{payload: payload, message: contextRejectionMessage, contextStatus: status}
+	}
+	writeContextRejection(c, status, "responses")
+	return ErrUpstreamContextRejection
 }
 
 func isExplicitOpenAICompactRequest(c *gin.Context, body []byte) bool {
@@ -79,7 +90,7 @@ func (s *OpenAIGatewayService) resolveOpenAICompactFallbackModel(account *Accoun
 }
 
 func isOpenAICompactModelFailure(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
-	if isOpenAIContextWindowError(upstreamMsg, upstreamBody) {
+	if IsUpstreamContextRejection(statusCode, upstreamBody) {
 		return true
 	}
 	if statusCode != http.StatusBadRequest && statusCode != http.StatusNotFound {
@@ -214,7 +225,9 @@ func (s *OpenAIGatewayService) appendOpenAICompactFallbackRetryOps(
 		requestID = resp.Header.Get("x-request-id")
 	}
 	detail := ""
-	if s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
+	if IsUpstreamContextRejection(statusCode, payload) || isContextRejectionEvent(payload) {
+		message = contextRejectionMessage
+	} else if s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 		maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
 		if maxBytes <= 0 {
 			maxBytes = 2048
@@ -252,13 +265,44 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackRetry(
 	upstreamBody []byte,
 	alreadyRetried bool,
 ) ([]byte, string, bool) {
-	if alreadyRetried || !isExplicitOpenAICompactRequest(c, currentBody) ||
-		!isOpenAICompactModelFailure(statusCode, upstreamMsg, upstreamBody) {
+	if !isOpenAICompactModelFailure(statusCode, upstreamMsg, upstreamBody) {
+		return currentBody, "", false
+	}
+	return s.prepareOpenAICompactFallbackTarget(c, account, requestedModel, currentBody, alreadyRetried)
+}
+
+func (s *OpenAIGatewayService) prepareOpenAICompactFallbackTarget(c *gin.Context, account *Account, requestedModel string, currentBody []byte, alreadyRetried bool) ([]byte, string, bool) {
+	if alreadyRetried || c == nil || c.Request == nil || c.Writer == nil || c.Writer.Written() || !isExplicitOpenAICompactRequest(c, currentBody) {
 		return currentBody, "", false
 	}
 	fallbackModel := s.resolveOpenAICompactFallbackModel(account, requestedModel)
 	currentModel := strings.TrimSpace(gjson.GetBytes(currentBody, "model").String())
 	if fallbackModel == "" || strings.EqualFold(fallbackModel, currentModel) {
+		return currentBody, "", false
+	}
+	// A BPS target requires a separate authorization and cannot be replayed here.
+	if ExcelModelCandidate(account, fallbackModel, "text") {
+		return currentBody, "", false
+	}
+	if account != nil {
+		_, compactMapping := account.ResolveCompactMappedModel(requestedModel)
+		if !account.isModelMappingSupported(requestedModel) || (!compactMapping && !account.isModelMappingSupported(s.cfg.Gateway.OpenAICompactModel)) {
+			return currentBody, "", false
+		}
+	}
+	ctx := withQualityConsumerGroup(c.Request.Context(), c)
+	if s.qualityGuard.route(ctx, account, qualityRouteGroup(ctx), fallbackModel) != nil {
+		return currentBody, "", false
+	}
+	if groupID := getOpenAIGroupIDFromContext(c); groupID > 0 && s.channelService != nil {
+		channel, err := s.channelService.lookupGroupChannel(c.Request.Context(), groupID)
+		if err != nil || (channel != nil && channel.channel.BillingModelSource == BillingModelSourceUpstream && checkRestricted(channel, groupID, fallbackModel)) {
+			return currentBody, "", false
+		}
+	}
+	// Atomically prevent the compact heartbeat from committing a response
+	// between this decision and the second send.
+	if StopOpenAICompactSSEKeepaliveCommitted(c) {
 		return currentBody, "", false
 	}
 	retryBody := ReplaceModelInBody(currentBody, fallbackModel)
@@ -281,9 +325,7 @@ func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(
 	if !ok {
 		return body, "", false
 	}
-	retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
-		c, account, requestedModel, body, http.StatusBadRequest, signal.message, signal.payload, alreadyRetried,
-	)
+	retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackTarget(c, account, requestedModel, body, alreadyRetried)
 	if !retry {
 		return body, "", false
 	}

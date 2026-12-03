@@ -37,16 +37,17 @@ func NewAPIKeyAuthMiddleware(apiKeyService *service.APIKeyService, subscriptionS
 // usage 允许过期/配额耗尽的 Key 查询自身用量，billing 用于读取当前 Key 的倍率配置，
 // 异步生图查询允许已耗尽额度的 Key 拉取自身任务结果。
 func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) gin.HandlerFunc {
-	return apiKeyAuthWithLookup(apiKeyService, subscriptionService, cfg, apiKeyService.GetByKey, subscriptionService.GetActiveSubscription)
+	return apiKeyAuthWithLookup(apiKeyService, subscriptionService, cfg, apiKeyService.GetByKey, subscriptionService.GetActiveSubscription, gatewayAdmissionNext(apiKeyService, subscriptionService, cfg))
 }
 
 // NewAPIKeyReentryAuth applies the same gates as ingress, using a fresh key lookup.
 func NewAPIKeyReentryAuth(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) gin.HandlerFunc {
-	return apiKeyAuthWithLookup(apiKeyService, subscriptionService, cfg, apiKeyService.GetByKeyForReentry, subscriptionService.GetActiveSubscriptionForReentry)
+	return apiKeyAuthWithLookup(apiKeyService, subscriptionService, cfg, apiKeyService.GetByKeyForReentry, subscriptionService.GetActiveSubscriptionForReentry, (*gin.Context).Next)
 }
 
 func apiKeyAuthWithLookup(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config,
 	lookup func(context.Context, string) (*service.APIKey, error), lookupSubscription func(context.Context, int64, int64) (*service.UserSubscription, error),
+	next gin.HandlerFunc,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// ── 1. 提取 API Key ──────────────────────────────────────────
@@ -205,7 +206,7 @@ func apiKeyAuthWithLookup(apiKeyService *service.APIKeyService, subscriptionServ
 			if !billingInfoRequest {
 				_ = apiKeyService.TouchLastUsed(c.Request.Context(), apiKey.ID)
 			}
-			c.Next()
+			next(c)
 			return
 		}
 
@@ -304,7 +305,7 @@ func apiKeyAuthWithLookup(apiKeyService *service.APIKeyService, subscriptionServ
 			_ = apiKeyService.TouchLastUsed(c.Request.Context(), apiKey.ID)
 		}
 
-		c.Next()
+		next(c)
 	}
 }
 

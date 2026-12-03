@@ -162,5 +162,7 @@ func RegisterUserRoutes(
 			monitorV2.GET("/errors", h.ChannelMonitorV2.Errors)
 			monitorV2.GET("/users", h.ChannelMonitorV2.Users)
 		}
+
+		registerChannelMonitorV3UserRoutes(authenticated, h, settingService, panelRateLimiter.Heavy())
 	}
 }

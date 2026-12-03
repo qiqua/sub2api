@@ -129,7 +129,11 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if complete && IsUpstreamContextRejection(resp.StatusCode, respBody) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
 		}
@@ -230,6 +234,10 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return nil, ErrUpstreamContextRejection
+		}
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break
@@ -486,6 +494,10 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 			continue
 		}
 
+		if event.Type == "error" && isContextRejectionEvent([]byte(payload)) {
+			writeContextRejection(c, resp.StatusCode, "chat")
+			return resultWithUsage(), ErrUpstreamContextRejection
+		}
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break

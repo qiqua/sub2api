@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -107,6 +108,28 @@ func (e *openAIWSHandshakeError) Unwrap() error {
 	return e.Err
 }
 
+// coder/websocket returns only a 1024-byte diagnostic prefix after a failed
+// upgrade. Capture complete candidate bodies before that truncation while
+// leaving successful upgrades' bidirectional bodies untouched.
+type openAIWSHandshakeTransport struct {
+	base http.RoundTripper
+	body []byte
+}
+
+func (t *openAIWSHandshakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp == nil || resp.Body == nil || !contextRejectionStatusEligible(resp.StatusCode) {
+		return resp, err
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	if readErr == nil && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(body))) {
+		t.body = body
+	}
+	return resp, nil
+}
+
 type openAIWSProxyClientEntry struct {
 	client           *http.Client
 	lastUsedUnixNano int64
@@ -140,6 +163,17 @@ func (d *coderOpenAIWSClientDialer) Dial(
 		opts.HTTPClient = proxyClient
 	}
 
+	client := opts.HTTPClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	dialClient := *client
+	transport := &openAIWSHandshakeTransport{base: dialClient.Transport}
+	if transport.base == nil {
+		transport.base = http.DefaultTransport
+	}
+	dialClient.Transport = transport
+	opts.HTTPClient = &dialClient
 	conn, resp, err := coderws.Dial(ctx, targetURL, opts)
 	if err != nil {
 		status := 0
@@ -150,7 +184,11 @@ func (d *coderOpenAIWSClientDialer) Dial(
 		}
 		var body []byte
 		if resp != nil && resp.Body != nil {
-			body, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+			if contextRejectionStatusEligible(status) {
+				body = transport.body
+			} else {
+				body, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+			}
 			_ = resp.Body.Close()
 		}
 		return nil, status, respHeaders, &openAIWSHandshakeError{Body: body, Err: err}

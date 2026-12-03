@@ -560,6 +560,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
 ) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
+	ctx = withQualityRouteGroup(ctx, req.GroupID)
 	if s != nil && s.service != nil && s.service.openAIGroupRequiresPrivacySet(ctx, req.GroupID) {
 		req.RequirePrivacySet = true
 	}
@@ -567,6 +568,12 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	start := time.Now()
 	// 命名返回值保证 defer 写入的耗时同时返回给调用方。
 	defer func() {
+		if selection != nil && !s.service.qualityGuard.openAI(ctx, selection.Account, req.GroupID, req.RequestedModel, req.RequireCompact) {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			selection, decision, err = nil, OpenAIAccountScheduleDecision{}, ErrNoAvailableAccounts
+		}
 		decision.LatencyMs = time.Since(start).Milliseconds()
 		s.metrics.recordSelect(decision)
 	}()
@@ -1403,7 +1410,7 @@ func (s *defaultOpenAIAccountScheduler) tryAcquireOpenAISelectionOrderWithBudget
 			release(result)
 			break
 		}
-		fresh = s.service.recheckSelectedOpenAIAccountFromDBWithRuntimeBlockPolicy(ctx, fresh, req.GroupID, req.Platform, req.RequestedModel, false, req.RequiredCapability, req.AllowRuntimeBlockedSingleAccount)
+		fresh = s.service.recheckSelectedOpenAIAccountFromDBWithRuntimeBlockPolicy(ctx, fresh, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability, req.AllowRuntimeBlockedSingleAccount)
 		if fresh == nil || !s.isAccountTransportCompatible(fresh, req.RequiredTransport) || !s.isAccountRequestCompatible(ctx, fresh, req) {
 			release(result)
 			continue
@@ -1913,7 +1920,7 @@ func (s *defaultOpenAIAccountScheduler) finishLoadBalanceSelectionFallback(
 			if !s.consumeOpenAISelectionDBRecheck(budget) {
 				return nil, candidateCount, topK, loadSkew, noAvailableOpenAISelectionError(req.RequestedModel, compactBlocked, filterStats.summary("selection_order_exhausted"))
 			}
-			fresh = s.service.recheckSelectedOpenAIAccountFromDBWithRuntimeBlockPolicy(ctx, fresh, req.GroupID, req.Platform, req.RequestedModel, false, req.RequiredCapability, req.AllowRuntimeBlockedSingleAccount)
+			fresh = s.service.recheckSelectedOpenAIAccountFromDBWithRuntimeBlockPolicy(ctx, fresh, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability, req.AllowRuntimeBlockedSingleAccount)
 			if fresh == nil || !s.isAccountTransportCompatible(fresh, req.RequiredTransport) || !s.isAccountRequestCompatible(ctx, fresh, req) {
 				continue
 			}
@@ -2013,6 +2020,9 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	}
 	if req.RequestedModel != "" && !supportsOpenAIRequestModel(account, req.RequestedModel, req.RequireCompact) {
 		return false, "model_not_supported"
+	}
+	if s != nil && s.service != nil && !s.service.qualityGuard.openAI(ctx, account, req.GroupID, req.RequestedModel, req.RequireCompact) {
+		return false, "quality_hold"
 	}
 	if req.GroupID != nil && s != nil && s.service != nil &&
 		s.service.needsUpstreamChannelRestrictionCheck(ctx, req.GroupID) &&
@@ -2431,6 +2441,10 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+	ctx = withQualityRouteGroup(ctx, groupID)
+	if qualityRouteGroup(ctx) < 0 {
+		return nil, OpenAIAccountScheduleDecision{}, ErrNoAvailableAccounts
+	}
 	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
@@ -2822,6 +2836,9 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 	var err error
 	if len(observedErr) > 0 {
 		err = observedErr[0]
+		if errors.Is(err, ErrUpstreamContextRejection) {
+			return false
+		}
 	}
 	if err != nil {
 		report.StatusCode, _, _ = classifyOpenAIAPIKeyHealthFailure(err)

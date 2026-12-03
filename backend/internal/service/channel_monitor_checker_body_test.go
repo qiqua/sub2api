@@ -5,6 +5,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // swapMonitorHTTPClient 临时替换 monitorHTTPClient 为不带 SSRF 校验的普通 client，
@@ -147,6 +151,72 @@ func answerFromChallengePrompt(prompt string) string {
 	}
 	return strconv.Itoa(left - right)
 }
+
+func TestMonitorProbeContextRejectionHistory(t *testing.T) {
+	swapMonitorHTTPClient(t)
+	const canonical = `{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		short  bool
+		count  int
+	}{
+		{"explicit", 422, canonical, false, 0},
+		{"canonical 502", 502, canonical, false, 0},
+		{"exact limit", 400, canonical + strings.Repeat(" ", monitorResponseMaxBytes-len(canonical)), false, 0},
+		{"over limit", 400, canonical + strings.Repeat(" ", monitorResponseMaxBytes+1-len(canonical)), false, 1},
+		{"incomplete content-length", 400, canonical, true, 1},
+		{"echoed input", 400, `{"error":{"message":"bad field"},"input":"context_length_exceeded"}`, false, 1},
+		{"generic gateway failure", 502, "Bad Gateway", false, 1},
+		{"malformed", 400, canonical + "{", false, 1},
+		{"size rejection", 413, "proxy body limit", false, 0},
+		{"authentication", 401, canonical, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.short {
+					w.Header().Set("Content-Length", strconv.Itoa(len(tc.body)+1))
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			ctx := context.Background()
+			result := runCheckForModel(ctx, MonitorProviderOpenAI, srv.URL, "probe-key", "probe-model", nil)
+			require.Equal(t, MonitorStatusError, result.Status)
+			if tc.short {
+				require.Contains(t, result.Message, io.ErrUnexpectedEOF.Error())
+			}
+			repo := &quotaModeRepoStub{}
+			newQuotaModeService(repo).persistCheckResults(ctx, &ChannelMonitor{ID: 7}, []*CheckResult{result})
+			require.Len(t, repo.history, tc.count)
+			require.Equal(t, []int64{7}, repo.markedIDs)
+		})
+	}
+}
+
+func TestMonitorProbeReadPreservesBodyAndError(t *testing.T) {
+	readErr := errors.New("body interrupted")
+	const body = `{"error":{"code":"context_length_exceeded"}}`
+	for _, status := range []int{200, 400, 422, 502} {
+		data, err := readMonitorProbeResponse(&http.Response{
+			StatusCode: status, ContentLength: -1,
+			Body: io.NopCloser(io.MultiReader(strings.NewReader(body), monitorFailingReader{readErr})),
+		})
+		require.ErrorIs(t, err, readErr)
+		require.Equal(t, body, string(data))
+	}
+	data, err := readMonitorProbeResponse(&http.Response{
+		StatusCode: 502, ContentLength: int64(len(body) + 1), Body: io.NopCloser(strings.NewReader(body)),
+	})
+	require.Equal(t, body, string(data))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+}
+
+type monitorFailingReader struct{ err error }
+
+func (r monitorFailingReader) Read([]byte) (int, error) { return 0, r.err }
 
 func TestRunCheckForModel_OffMode_PreservesDefaultBody(t *testing.T) {
 	h := &captureHandler{respondText: "the answer is 42"}

@@ -265,6 +265,9 @@ type OpenAIWSIngressHooks struct {
 	BeforeRequest           func(turn int, payload []byte, originalModel string) error
 	// BeforeRetry rechecks access to an existing turn without reacquiring slots or charging another request.
 	BeforeRetry func(turn int) error
+	// CancelPendingAdmission interrupts a client reader waiting for a key slot
+	// when passthrough is tearing down its concurrent upstream reader.
+	CancelPendingAdmission func()
 	// MapRequestModel resolves the current turn's client model to the model
 	// that must be written into the upstream response.create frame.
 	MapRequestModel func(turn int, originalModel string) (string, error)

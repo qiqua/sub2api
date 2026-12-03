@@ -65,6 +65,7 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		platform = PlatformAnthropic
 	}
 	ctx = s.withGatewayProfitControlGate(ctx, groupID)
+	ctx = withQualityRouteGroup(ctx, groupID)
 
 	// Claude Code 限制可能已将 groupID 解析为 fallback group，
 	// 渠道限制预检查必须使用解析后的分组。
@@ -82,7 +83,7 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		if err != nil {
 			return nil, err
 		}
-		return s.hydrateSelectedAccount(ctx, account)
+		return s.hydrateQualitySelection(ctx, account, requestedModel)
 	}
 
 	// antigravity 分组、强制平台模式或无分组使用单平台选择
@@ -91,13 +92,13 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	return s.hydrateSelectedAccount(ctx, account)
+	return s.hydrateQualitySelection(ctx, account, requestedModel)
 }
 
 // SelectAccountWithLoadAwareness selects account with load-awareness and wait plan.
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
-func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
+func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (selection *AccountSelectionResult, err error) {
 	// 调试日志：记录调度入口参数
 	excludedIDsList := make([]int64, 0, len(excludedIDs))
 	for id := range excludedIDs {
@@ -118,6 +119,27 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	}
 	ctx = s.withGroupContext(ctx, group)
 	ctx = s.withGatewayProfitControlGate(ctx, groupID)
+	ctx = withQualityRouteGroup(ctx, groupID)
+	publicModel := requestedModel
+	if group != nil && group.Platform == PlatformComposite {
+		decision, matched, err := s.resolveCompositeRouteDecision(ctx, group, requestedModel, CompositeRouteEndpointAny)
+		if err != nil {
+			return nil, err
+		}
+		if !matched {
+			return nil, ErrNoAvailableAccounts
+		}
+		ctx = WithCompositeRouteDecision(ctx, decision)
+		requestedModel = decision.UpstreamModel
+	}
+	defer func() {
+		if selection != nil && s.qualityGuard.route(ctx, selection.Account, qualityRouteGroup(ctx), schedulerQualityModel(ctx, selection.Account, requestedModel)) != nil {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			selection, err = nil, ErrNoAvailableAccounts
+		}
+	}()
 
 	// Claude Code 限制可能已将 groupID 解析为 fallback group，
 	// 渠道限制预检查必须使用解析后的分组。
@@ -169,7 +191,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 
 		for {
-			account, err := s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, localExcluded)
+			account, err := s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, publicModel, localExcluded)
 			if err != nil {
 				return nil, err
 			}
@@ -1177,11 +1199,29 @@ func (s *GatewayService) isAccountSchedulableForSelection(account *Account) bool
 	return account.IsSchedulable()
 }
 
+func schedulerQualityModel(ctx context.Context, account *Account, requested string) string {
+	if account == nil || strings.TrimSpace(requested) == "" {
+		return ""
+	}
+	// Gemini OAuth forwards the request model verbatim.
+	if account.Platform == PlatformGemini && account.Type != AccountTypeAPIKey && account.Type != AccountTypeServiceAccount {
+		return requested
+	}
+	model := account.qualitySelectionModel(requested)
+	if account.Platform == PlatformAntigravity && model != "" {
+		if enabled, ok := ThinkingEnabledFromContext(ctx); ok {
+			return applyThinkingModelSuffix(model, enabled)
+		}
+	}
+	return model
+}
+
 func (s *GatewayService) isAccountSchedulableForModelSelection(ctx context.Context, account *Account, requestedModel string) bool {
 	if account == nil {
 		return false
 	}
-	return account.IsSchedulableForModelWithContext(ctx, requestedModel)
+	return account.IsSchedulableForModelWithContext(ctx, requestedModel) &&
+		s.qualityGuard.route(ctx, account, qualityRouteGroup(ctx), schedulerQualityModel(ctx, account, requestedModel)) == nil
 }
 
 // isAccountInGroup checks if the account belongs to the specified group.
@@ -1548,6 +1588,9 @@ func (s *GatewayService) getSchedulableAccount(ctx context.Context, accountID in
 	if err != nil || account == nil {
 		return account, err
 	}
+	if account.ID != accountID {
+		return nil, ErrNoAvailableAccounts
+	}
 	if s.isAccountBlockedBySchedulingThreshold(ctx, account) {
 		return nil, nil
 	}
@@ -1585,6 +1628,17 @@ func (s *GatewayService) isAccountBlockedBySchedulingThreshold(ctx context.Conte
 	return s.rateLimitService.ApplyAccountSchedulingThreshold(ctx, account)
 }
 
+func (s *GatewayService) hydrateQualitySelection(ctx context.Context, account *Account, requestedModel string) (*Account, error) {
+	hydrated, err := s.hydrateSelectedAccount(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	if s.qualityGuard.route(ctx, hydrated, qualityRouteGroup(ctx), schedulerQualityModel(ctx, hydrated, requestedModel)) != nil {
+		return nil, ErrNoAvailableAccounts
+	}
+	return hydrated, nil
+}
+
 func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Account) (*Account, error) {
 	if account == nil || s.schedulerSnapshot == nil {
 		return account, nil
@@ -1593,7 +1647,7 @@ func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Ac
 	if err != nil {
 		return nil, err
 	}
-	if hydrated == nil {
+	if hydrated == nil || hydrated.ID != account.ID {
 		return nil, fmt.Errorf("selected gateway account %d not found during hydration", account.ID)
 	}
 	return hydrated, nil

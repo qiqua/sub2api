@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -94,7 +95,11 @@ func (s *OpenAIGatewayService) readOpenAIUpstreamErrorWithCompleteness(resp *htt
 		limit = openAIUpstreamErrorBodyReadLimitForConfig(s.cfg)
 	}
 	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	complete := readErr == nil && int64(len(respBody)) <= limit
+	complete := readErr == nil && int64(len(respBody)) <= limit && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(respBody)))
+	if readErr != nil || (resp.ContentLength > int64(len(respBody)) && int64(len(respBody)) <= limit) {
+		// A replay with a fresh EOF must never turn a short read into classification evidence.
+		respBody = nil
+	}
 	if int64(len(respBody)) > limit {
 		respBody = respBody[:limit]
 	}
@@ -318,6 +323,10 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if payload == "[DONE]" {
 			st.SawDone = true
 			break
+		}
+		if gjson.Get(payload, "error").IsObject() && contextRejectionEventStatus([]byte(payload), "error") != 0 {
+			st.Err = ErrUpstreamContextRejection
+			return st
 		}
 		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
 		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止

@@ -135,7 +135,12 @@ func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrTyp
 	if c == nil {
 		return
 	}
-	MarkOpsStreamError(c, opsErrType, message, statusCode)
+	errorFields := map[string]any{"code": code, "message": message}
+	if code == contextRejectionCode && c.GetBool(OpsContextRejectionKey) {
+		errorFields["type"] = opsErrType
+	} else {
+		MarkOpsStreamError(c, opsErrType, message, statusCode)
+	}
 	payload, err := json.Marshal(map[string]any{
 		"type":            "response.failed",
 		"sequence_number": 0,
@@ -147,10 +152,7 @@ func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrTyp
 			"created_at": time.Now().Unix(),
 			"status":     "failed",
 			"output":     []any{},
-			"error": map[string]any{
-				"code":    code,
-				"message": message,
-			},
+			"error":      errorFields,
 		},
 	})
 	if err != nil {

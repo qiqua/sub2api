@@ -316,7 +316,7 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 	if hit, _, _ := detectOpenAICyberPolicy(upstreamBody); hit {
 		return false
 	}
-	if isOpenAIContextWindowError(upstreamMsg, upstreamBody) {
+	if IsUpstreamContextRejection(statusCode, upstreamBody) || isOpenAIModelContext413(statusCode, upstreamBody) {
 		return false
 	}
 	if isOpenAIHTTPUpstreamAccessStateError(statusCode, upstreamMsg, upstreamBody) {
@@ -376,8 +376,22 @@ const OpenAIRequestBodyTooLargeClientMessage = "Request payload is too large"
 
 const openAIRequestBodyTooLargeReason = GatewayFailureReason("openai_request_body_too_large")
 
-func isOpenAIRequestBodyTooLargeError(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
-	return statusCode == http.StatusRequestEntityTooLarge && !isOpenAIContextWindowError(upstreamMsg, upstreamBody)
+func isOpenAIModelContext413(statusCode int, body []byte) bool {
+	if statusCode != http.StatusRequestEntityTooLarge || !IsUpstreamContextRejection(http.StatusBadRequest, body) {
+		return false
+	}
+	// A provider's byte limit can be channel-specific. Keep the exception
+	// for errors that specifically identify the model's token window.
+	for _, path := range []string{"error.code", "error.type", "error.message", "response.error.code", "response.error.type", "response.error.message"} {
+		if field := gjson.GetBytes(body, path); field.Type == gjson.String && isOpenAIContextWindowError(field.Str, nil) {
+			return true
+		}
+	}
+	return false
+}
+
+func isOpenAIRequestBodyTooLargeError(statusCode int, _ string, upstreamBody []byte) bool {
+	return statusCode == http.StatusRequestEntityTooLarge && !isOpenAIModelContext413(statusCode, upstreamBody)
 }
 
 func newOpenAIUpstreamFailoverError(
@@ -570,7 +584,13 @@ func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte
 	if s != nil {
 		cfg = s.cfg
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, openAIUpstreamErrorBodyReadLimitForConfig(cfg)))
+	limit := openAIUpstreamErrorBodyReadLimitForConfig(cfg)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil || (int64(len(body)) < limit && resp.ContentLength > 0 && resp.ContentLength != int64(len(body))) {
+		// Replaying a partial body with a fresh EOF would turn an errored
+		// read containing a JSON prefix into apparently complete evidence.
+		return nil
+	}
 	return body
 }
 
@@ -590,6 +610,10 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	requestedModel ...string,
 ) (*OpenAIForwardResult, error) {
 	body := s.readUpstreamErrorBody(resp)
+	if IsUpstreamContextRejection(resp.StatusCode, body) {
+		writeContextRejection(c, resp.StatusCode, "responses")
+		return nil, ErrUpstreamContextRejection
+	}
 	body = s.redactAgentIdentitySensitiveBody(ctx, account, body)
 
 	// cyber_policy 硬阻断：透传上游原始错误体给客户端（不重包成通用 502），不冷却账号。
@@ -807,7 +831,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		errType = "upstream_error"
 		errMsg = "Upstream request failed"
 	}
-	if isOpenAIContextWindowError(upstreamMsg, body) && upstreamMsg != "" {
+	if isOpenAIModelContext413(resp.StatusCode, body) && upstreamMsg != "" {
 		errMsg = upstreamMsg
 	}
 
@@ -837,10 +861,15 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	resp *http.Response,
 	c *gin.Context,
 	account *Account,
+	protocol string,
 	writeError compatErrorWriter,
 	requestedModel ...string,
 ) (*OpenAIForwardResult, error) {
 	body := s.readUpstreamErrorBody(resp)
+	if IsUpstreamContextRejection(resp.StatusCode, body) {
+		writeContextRejection(c, resp.StatusCode, protocol)
+		return nil, ErrUpstreamContextRejection
+	}
 	body = s.redactAgentIdentitySensitiveBody(context.Background(), account, body)
 
 	// cyber_policy：兼容路径（Chat Completions / Anthropic）以各自格式回写错误，
