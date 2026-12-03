@@ -53,7 +53,7 @@ func requestLeaderboard(query string, userID int64, repo *leaderboardUsageStub, 
 	if userID > 0 {
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: userID})
 	}
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, settings)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, settings, nil)
 	h.Leaderboard(c)
 	return w
 }
