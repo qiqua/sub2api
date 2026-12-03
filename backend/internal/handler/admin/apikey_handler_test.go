@@ -84,9 +84,9 @@ func TestAdminAPIKeyHandler_UpdateGroup_BindGroup(t *testing.T) {
 
 	var data struct {
 		APIKey struct {
-			ID      int64  `json:"id"`
-			GroupID *int64 `json:"group_id"`
-			ConcurrencyLimit int `json:"concurrency_limit"`
+			ID               int64  `json:"id"`
+			GroupID          *int64 `json:"group_id"`
+			ConcurrencyLimit int    `json:"concurrency_limit"`
 		} `json:"api_key"`
 		AutoGrantedGroupAccess bool `json:"auto_granted_group_access"`
 	}

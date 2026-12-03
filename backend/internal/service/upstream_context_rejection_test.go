@@ -57,7 +57,7 @@ func TestContextRejectionProbePreservesResponse(t *testing.T) {
 	}{
 		{"exact", 502, canonical, int64(len(canonical)), nil, true},
 		{"oversize", 502, canonical + strings.Repeat(" ", 64*1024), -1, nil, false},
-		{"short", 502, canonical, int64(len(canonical)+1), nil, false},
+		{"short", 502, canonical, int64(len(canonical) + 1), nil, false},
 		{"read error after valid JSON", 502, canonical, -1, readError, false},
 		{"bad json", 400, canonical[:len(canonical)-1], -1, nil, false},
 		{"success", 200, canonical, -1, nil, false},

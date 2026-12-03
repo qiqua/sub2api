@@ -30,8 +30,8 @@ func pelicanClaudeSSEResponse(t *testing.T, output string) *http.Response {
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body: io.NopCloser(strings.NewReader(
-			"data: "+string(contentEvent)+"\n\n"+
-				"data: "+string(stopEvent)+"\n\n",
+			"data: " + string(contentEvent) + "\n\n" +
+				"data: " + string(stopEvent) + "\n\n",
 		)),
 	}
 }
@@ -111,4 +111,3 @@ func TestTestPelicanAccountConnection_RejectsServiceAccount(t *testing.T) {
 	require.ErrorContains(t, err, "unsupported_platform")
 	require.Contains(t, recorder.Body.String(), "unsupported_platform")
 }
-

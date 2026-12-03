@@ -57,7 +57,6 @@ func (s *AccountTestService) TestPelicanAccountConnection(c *gin.Context, accoun
 	return nil
 }
 
-
 func recordPelicanTestEvent(c *gin.Context, event TestEvent) {
 	if c == nil || c.Request == nil || event.Type != "content" || event.Text == "" {
 		return

@@ -365,8 +365,8 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 
 	type scanEvent struct {
-		line string
-		err  error
+		line          string
+		err           error
 		contextStatus int
 	}
 	events := make(chan scanEvent, 16)

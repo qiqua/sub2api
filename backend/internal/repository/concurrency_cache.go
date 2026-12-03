@@ -347,7 +347,6 @@ var (
 		end
 		return 1
 	`)
-
 )
 
 type concurrencyCache struct {

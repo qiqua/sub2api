@@ -21,21 +21,21 @@ func NewScheduledTestHandler(scheduledTestSvc *service.ScheduledTestService) *Sc
 }
 
 type createScheduledTestPlanRequest struct {
-	AccountID      int64  `json:"account_id" binding:"required"`
-	ModelID        string `json:"model_id"`
-	CronExpression string `json:"cron_expression" binding:"required"`
-	Enabled        *bool  `json:"enabled"`
-	MaxResults     int    `json:"max_results"`
-	AutoRecover    *bool  `json:"auto_recover"`
+	AccountID      int64                         `json:"account_id" binding:"required"`
+	ModelID        string                        `json:"model_id"`
+	CronExpression string                        `json:"cron_expression" binding:"required"`
+	Enabled        *bool                         `json:"enabled"`
+	MaxResults     int                           `json:"max_results"`
+	AutoRecover    *bool                         `json:"auto_recover"`
 	Quality        *service.AccountQualityConfig `json:"quality"`
 }
 
 type updateScheduledTestPlanRequest struct {
-	ModelID        string `json:"model_id"`
-	CronExpression string `json:"cron_expression"`
-	Enabled        *bool  `json:"enabled"`
-	MaxResults     int    `json:"max_results"`
-	AutoRecover    *bool  `json:"auto_recover"`
+	ModelID        string          `json:"model_id"`
+	CronExpression string          `json:"cron_expression"`
+	Enabled        *bool           `json:"enabled"`
+	MaxResults     int             `json:"max_results"`
+	AutoRecover    *bool           `json:"auto_recover"`
 	Quality        json.RawMessage `json:"quality"`
 	QualityEpoch   *int64          `json:"quality_epoch"`
 }

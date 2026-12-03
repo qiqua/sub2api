@@ -17,7 +17,7 @@ func TestAPIKeyAuthSnapshotGroupPricingRoundtrip(t *testing.T) {
 		User: &User{ID: 40, Status: StatusActive},
 		Group: &Group{
 			ID: groupID, Name: "pricing-roundtrip", Platform: PlatformAnthropic, Status: StatusActive,
-			LongContextPricingEnabled: true,
+			LongContextPricingEnabled:    true,
 			BatchImageDiscountMultiplier: 0.73,
 			BatchImageHoldMultiplier:     0.82,
 			RequireOAuthOnly:             true,

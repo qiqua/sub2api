@@ -469,7 +469,7 @@ type OpenAIGatewayService struct {
 	billingCacheService   *BillingCacheService
 	userGroupRateResolver *userGroupRateResolver
 	httpUpstream          HTTPUpstream
-	oauth429               *OAuth429Service
+	oauth429              *OAuth429Service
 	excelAuthorization    excelBPSAuthorization
 	excelExits            excelBPSExits
 	pluginManager         *PluginManager

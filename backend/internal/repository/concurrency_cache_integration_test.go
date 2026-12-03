@@ -755,5 +755,3 @@ func (s *ConcurrencyCacheSuite) TestStartupReapsExpiredSlotScores() {
 	require.Zero(s.T(), s.rdb.Exists(s.ctx, accountSlotKey(accountID)).Val())
 	require.ErrorIs(s.T(), s.rdb.ZScore(s.ctx, accountActiveIndexKey, "3901").Err(), redis.Nil)
 }
-
-

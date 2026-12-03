@@ -203,13 +203,13 @@ type OpsStreamError struct {
 	// Turn identifies a WebSocket turn. HTTP/SSE requests leave it at zero.
 	Turn int
 	// SkipMonitoring snapshots the rule decision for this visible failure.
-	SkipMonitoring  bool
-	AccountID       int64
-	UpstreamModel   string
-	UpstreamStatus  int
-	UpstreamMessage string
-	UpstreamDetail  string
-	UpstreamErrors  []*OpsUpstreamErrorEvent
+	SkipMonitoring   bool
+	AccountID        int64
+	UpstreamModel    string
+	UpstreamStatus   int
+	UpstreamMessage  string
+	UpstreamDetail   string
+	UpstreamErrors   []*OpsUpstreamErrorEvent
 	ContextRejection bool // Renderer decision for this turn, captured with UpstreamStatus.
 	// RequestScoped 表示该带内失败是请求级结果（如上游内容策略截停），与本请求此前的
 	// 上游尝试无关：分类不受上游错误上下文影响、不快照也不落库上游归因、不继承透传规则的

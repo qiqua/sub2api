@@ -51,7 +51,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 type AccountHandler struct {
 	claudeResetCredits      claudeResetReader
 	adminService            service.AdminService
-	oauthImportConfig        service.OAuthImportConfigRepository
+	oauthImportConfig       service.OAuthImportConfigRepository
 	oauthService            *service.OAuthService
 	openaiOAuthService      *service.OpenAIOAuthService
 	geminiOAuthService      *service.GeminiOAuthService

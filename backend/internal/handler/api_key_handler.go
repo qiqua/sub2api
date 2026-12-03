@@ -33,15 +33,15 @@ func NewAPIKeyHandler(apiKeyService *service.APIKeyService) *APIKeyHandler {
 
 // CreateAPIKeyRequest represents the create API key request payload
 type CreateAPIKeyRequest struct {
-	Name              string   `json:"name" binding:"required"`
-	GroupID           *int64   `json:"group_id"`
-	RoutingMode       string   `json:"routing_mode"`
-	AutoRouteGroupIDs []int64  `json:"auto_route_group_ids"`
-	CustomKey         *string  `json:"custom_key"`
-	IPWhitelist       []string `json:"ip_whitelist"`
-	IPBlacklist       []string `json:"ip_blacklist"`
-	Quota             *float64 `json:"quota"`
-	ExpiresInDays     *int     `json:"expires_in_days"`
+	Name              string          `json:"name" binding:"required"`
+	GroupID           *int64          `json:"group_id"`
+	RoutingMode       string          `json:"routing_mode"`
+	AutoRouteGroupIDs []int64         `json:"auto_route_group_ids"`
+	CustomKey         *string         `json:"custom_key"`
+	IPWhitelist       []string        `json:"ip_whitelist"`
+	IPBlacklist       []string        `json:"ip_blacklist"`
+	Quota             *float64        `json:"quota"`
+	ExpiresInDays     *int            `json:"expires_in_days"`
 	ConcurrencyLimit  json.RawMessage `json:"concurrency_limit,omitempty"`
 
 	// Rate limit fields (0 = unlimited)
@@ -52,16 +52,16 @@ type CreateAPIKeyRequest struct {
 
 // UpdateAPIKeyRequest represents the update API key request payload
 type UpdateAPIKeyRequest struct {
-	Name              string    `json:"name"`
-	GroupID           *int64    `json:"group_id"`
-	RoutingMode       *string   `json:"routing_mode"`
-	AutoRouteGroupIDs *[]int64  `json:"auto_route_group_ids"`
-	Status            string    `json:"status" binding:"omitempty,oneof=active inactive"`
-	IPWhitelist       *[]string `json:"ip_whitelist"` // nil = no change, empty array = clear
-	IPBlacklist       *[]string `json:"ip_blacklist"` // nil = no change, empty array = clear
-	Quota             *float64  `json:"quota"`
-	ExpiresAt         *string   `json:"expires_at"`
-	ResetQuota        *bool     `json:"reset_quota"`
+	Name              string          `json:"name"`
+	GroupID           *int64          `json:"group_id"`
+	RoutingMode       *string         `json:"routing_mode"`
+	AutoRouteGroupIDs *[]int64        `json:"auto_route_group_ids"`
+	Status            string          `json:"status" binding:"omitempty,oneof=active inactive"`
+	IPWhitelist       *[]string       `json:"ip_whitelist"` // nil = no change, empty array = clear
+	IPBlacklist       *[]string       `json:"ip_blacklist"` // nil = no change, empty array = clear
+	Quota             *float64        `json:"quota"`
+	ExpiresAt         *string         `json:"expires_at"`
+	ResetQuota        *bool           `json:"reset_quota"`
 	ConcurrencyLimit  json.RawMessage `json:"concurrency_limit,omitempty"`
 
 	// Rate limit fields (nil = no change, 0 = unlimited)

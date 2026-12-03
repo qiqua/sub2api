@@ -141,7 +141,7 @@ type CheckResult struct {
 	Message       string
 	CheckedAt     time.Time
 	// Quota 配额模式附带快照（quota 模式唯一数据；quota_probe 挂在主模型行）。
-	Quota *domain.MonitorQuotaSnapshot
+	Quota               *domain.MonitorQuotaSnapshot
 	excludeAvailability bool // Request size or context rejection, still returned to the probe caller.
 }
 

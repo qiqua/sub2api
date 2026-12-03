@@ -261,14 +261,14 @@ func TestAPIContracts(t *testing.T) {
 			setup: func(t *testing.T, deps *contractDeps) {
 				t.Helper()
 				deps.apiKeyRepo.MustSeed(&service.APIKey{
-					ID:        100,
-					UserID:    1,
-					Key:       "sk_custom_1234567890",
-					Name:      "Key One",
-					Status:    service.StatusActive,
+					ID:               100,
+					UserID:           1,
+					Key:              "sk_custom_1234567890",
+					Name:             "Key One",
+					Status:           service.StatusActive,
 					ConcurrencyLimit: 7,
-					CreatedAt: deps.now,
-					UpdatedAt: deps.now,
+					CreatedAt:        deps.now,
+					UpdatedAt:        deps.now,
 				})
 			},
 			method:     http.MethodGet,
