@@ -26,7 +26,7 @@ func (h *OpenAIGatewayHandler) authorizeOpenAIWSTurnPrimary(ctx context.Context,
 	}
 	simple := h.cfg != nil && h.cfg.RunMode == config.RunModeSimple
 	billingBlocked := fresh.Status == service.StatusAPIKeyExpired || fresh.Status == service.StatusAPIKeyQuotaExhausted
-	if (!fresh.IsActive() && !(simple && billingBlocked)) || (!simple && (fresh.IsExpired() || fresh.IsQuotaExhausted())) {
+	if (!fresh.IsActive() && (!simple || !billingBlocked)) || (!simple && (fresh.IsExpired() || fresh.IsQuotaExhausted())) {
 		return nil, openAIWSTurnAccessDenied(nil)
 	}
 	if len(fresh.IPWhitelist) > 0 || len(fresh.IPBlacklist) > 0 {

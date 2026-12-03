@@ -19,3 +19,12 @@ func NewRedisGatewayCache(t *testing.T) service.GatewayCache {
 
 	return repository.NewGatewayCache(redisClient)
 }
+
+// NewRedisConcurrencyService exercises the same slot and queue implementation as the gateway.
+func NewRedisConcurrencyService(t *testing.T) *service.ConcurrencyService {
+	t.Helper()
+	srv := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { _ = client.Close() })
+	return service.NewConcurrencyService(repository.NewConcurrencyCache(client, 1, 60))
+}

@@ -7,24 +7,19 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/alicebob/miniredis/v2"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	coderws "github.com/coder/websocket"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
 func wsAdmissionCase(t *testing.T, limit int) (openAIResponsesWSUsageLogCase, *wsGroupPricingAPIKeyRepoStub) {
 	t.Helper()
-	srv := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1})
-	t.Cleanup(func() { _ = client.Close() })
 	repo := newWSGroupPricingAPIKeyRepoStub(1)
 	repo.apiKey.ConcurrencyLimit = limit
 	return openAIResponsesWSUsageLogCase{
 		apiKeyService: newWSGroupPricingAPIKeyService(repo), apiKeyCredential: wsGroupPricingKey,
-		concurrency:  service.NewConcurrencyService(repository.NewConcurrencyCache(client, 1, 60)),
+		concurrency:  testutil.NewRedisConcurrencyService(t),
 		firstPayload: wsGroupPricingFirst, secondPayload: wsGroupPricingSecond,
 		queue: config.APIKeyQueueConfig{TimeoutSeconds: 2},
 	}, repo
