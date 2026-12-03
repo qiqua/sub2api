@@ -118,6 +118,35 @@ export interface UsageDashboardSnapshotV2Response {
   groups?: GroupStat[]
 }
 
+export type UsageLeaderboardDimension = 'balance_users' | 'subscription_users' | 'models' | 'api_keys'
+
+export interface UsageLeaderboardItem {
+  name: string
+  actual_cost: number
+  requests: number
+  tokens: number
+}
+
+export interface UsageLeaderboardResponse {
+  items: UsageLeaderboardItem[]
+  total_actual_cost: number
+  total_requests: number
+  total_tokens: number
+  total_items: number
+  my_rank: number | null
+  start_date: string
+  end_date: string
+}
+
+export async function getLeaderboard(params?: {
+  period?: 'today' | 'week' | 'month'
+  dimension?: UsageLeaderboardDimension
+  limit?: number
+}, signal?: AbortSignal): Promise<UsageLeaderboardResponse> {
+  const { data } = await apiClient.get<UsageLeaderboardResponse>('/usage/leaderboard', { params, signal })
+  return data
+}
+
 /**
  * List usage logs with optional filters
  * @param page - Page number (default: 1)
@@ -377,6 +406,7 @@ export const usageAPI = {
   getStatsByDateRange,
   getByDateRange,
   getById,
+  getLeaderboard,
   // Dashboard
   getDashboardStats,
   getDashboardTrend,

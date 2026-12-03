@@ -517,6 +517,108 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 	})
 }
 
+// Leaderboard returns the authenticated user's usage leaderboard.
+// GET /api/v1/usage/leaderboard
+func (h *UsageHandler) Leaderboard(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	query := c.Request.URL.Query()
+	if query.Has("start_date") || query.Has("end_date") {
+		response.BadRequest(c, "Use period instead of start_date or end_date")
+		return
+	}
+	loc := timezone.Location()
+	if query.Has("timezone") {
+		raw := query.Get("timezone")
+		zone, err := time.LoadLocation(raw)
+		if raw == "" || err != nil {
+			response.BadRequest(c, "Invalid timezone")
+			return
+		}
+		loc = zone
+	}
+	period := c.DefaultQuery("period", "week")
+	start, end, ok := leaderboardPeriod(period, time.Now().In(loc))
+	if !ok {
+		response.BadRequest(c, "Invalid period, use today, week, or month")
+		return
+	}
+	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if err != nil || limit < 1 || limit > 50 {
+		response.BadRequest(c, "Invalid limit, use a value from 1 to 50")
+		return
+	}
+	ctx := c.Request.Context()
+	dimension := usagestats.LeaderboardDimension(c.DefaultQuery("dimension", string(usagestats.LeaderboardBalanceUsers)))
+	switch dimension {
+	case usagestats.LeaderboardBalanceUsers, usagestats.LeaderboardSubscriptionUsers:
+		visible, err := h.settingService.UserLeaderboardVisible(ctx)
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "User ranking visibility is unavailable")
+			return
+		}
+		if !visible {
+			response.Forbidden(c, "User ranking is hidden")
+			return
+		}
+	case usagestats.LeaderboardModels, usagestats.LeaderboardAPIKeys:
+	default:
+		response.BadRequest(c, "Invalid dimension")
+		return
+	}
+	result, err := h.usageService.GetLeaderboard(ctx, start, end, dimension, limit, subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if dimension == usagestats.LeaderboardBalanceUsers || dimension == usagestats.LeaderboardSubscriptionUsers {
+		for i := range result.Items {
+			result.Items[i].Name = ""
+		}
+	}
+	response.Success(c, struct {
+		*usagestats.LeaderboardResponse
+		StartDate string `json:"start_date"`
+		EndDate   string `json:"end_date"`
+	}{result, start.Format(time.DateOnly), end.Add(-time.Nanosecond).Format(time.DateOnly)})
+}
+
+func leaderboardPeriod(period string, now time.Time) (start, end time.Time, ok bool) {
+	days := 1
+	switch period {
+	case "today":
+	case "week":
+		days = 7
+	case "month":
+		days = 30
+	default:
+		return time.Time{}, time.Time{}, false
+	}
+	y, m, d := now.Date()
+	return leaderboardDayStart(y, m, d+1-days, now.Location()), leaderboardDayStart(y, m, d+1, now.Location()), true
+}
+
+func leaderboardDayStart(year int, month time.Month, day int, loc *time.Location) time.Time {
+	civil := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	// Start with yesterday's offset to choose the first midnight when it repeats.
+	_, before := civil.Add(-24 * time.Hour).In(loc).Zone()
+	midnight := civil.Add(-time.Duration(before) * time.Second).In(loc)
+	_, after := midnight.Zone()
+	if before == after {
+		return midnight
+	}
+	adjusted := civil.Add(-time.Duration(after) * time.Second).In(loc)
+	if _, offset := adjusted.Zone(); offset == after {
+		return adjusted
+	}
+	// Midnight fell in a clock gap. The new offset starts at the first valid instant.
+	start, _ := midnight.ZoneBounds()
+	return start
+}
+
 // DashboardSnapshotV2 returns usage-page chart data scoped to the current user.
 // GET /api/v1/usage/dashboard/snapshot-v2
 func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {

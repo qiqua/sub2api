@@ -165,6 +165,34 @@ type UserSpendingRankingResponse struct {
 	TotalTokens     int64                     `json:"total_tokens"`
 }
 
+// LeaderboardDimension identifies the grouping used by the user leaderboard.
+type LeaderboardDimension string
+
+const (
+	LeaderboardBalanceUsers      LeaderboardDimension = "balance_users"
+	LeaderboardSubscriptionUsers LeaderboardDimension = "subscription_users"
+	LeaderboardModels            LeaderboardDimension = "models"
+	LeaderboardAPIKeys           LeaderboardDimension = "api_keys"
+)
+
+// Name is empty for site user rankings; clients label rows by position.
+type LeaderboardItem struct {
+	Name       string  `json:"name"`
+	ActualCost float64 `json:"actual_cost"`
+	Requests   int64   `json:"requests"`
+	Tokens     int64   `json:"tokens"`
+}
+
+// LeaderboardResponse contains the top rows and totals across all grouped rows.
+type LeaderboardResponse struct {
+	Items           []LeaderboardItem `json:"items"`
+	TotalActualCost float64           `json:"total_actual_cost"`
+	TotalRequests   int64             `json:"total_requests"`
+	TotalTokens     int64             `json:"total_tokens"`
+	TotalItems      int64             `json:"total_items"`
+	MyRank          *int64            `json:"my_rank"`
+}
+
 // UserBreakdownItem represents per-user usage breakdown within a dimension (group, model, endpoint).
 type UserBreakdownItem struct {
 	UserID       int64   `json:"user_id"`

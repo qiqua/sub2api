@@ -393,6 +393,41 @@ func (s *UsageService) GetGroupStatsWithFilters(ctx context.Context, startTime, 
 	return stats, nil
 }
 
+// UserLeaderboardVisible requires an explicit, readable operator setting.
+func (s *SettingService) UserLeaderboardVisible(ctx context.Context) (bool, error) {
+	if s == nil || s.settingRepo == nil {
+		return false, errors.New("ranking visibility unavailable")
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyChannelMonitorHideUserRanking)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case isTrueSettingValue(value):
+		return false, nil
+	case isFalseSettingValue(value):
+		return true, nil
+	default:
+		return false, errors.New("invalid ranking visibility setting")
+	}
+}
+
+// GetLeaderboard returns aggregated usage rankings for the requested period.
+func (s *UsageService) GetLeaderboard(ctx context.Context, startTime, endTime time.Time, dimension usagestats.LeaderboardDimension, limit, currentUserID int64) (*usagestats.LeaderboardResponse, error) {
+	type leaderboardRepository interface {
+		GetLeaderboard(context.Context, time.Time, time.Time, usagestats.LeaderboardDimension, int64, int64) (*usagestats.LeaderboardResponse, error)
+	}
+	repo, ok := s.usageRepo.(leaderboardRepository)
+	if !ok {
+		return nil, infraerrors.ServiceUnavailable("LEADERBOARD_UNAVAILABLE", "Usage leaderboard is unavailable")
+	}
+	result, err := repo.GetLeaderboard(ctx, startTime, endTime, dimension, limit, currentUserID)
+	if err != nil {
+		return nil, fmt.Errorf("get usage leaderboard: %w", err)
+	}
+	return result, nil
+}
+
 // GetAPIKeyModelStats returns per-model usage stats for a specific API Key.
 func (s *UsageService) GetAPIKeyModelStats(ctx context.Context, apiKeyID int64, startTime, endTime time.Time) ([]usagestats.ModelStat, error) {
 	stats, err := s.usageRepo.GetModelStatsWithFilters(ctx, startTime, endTime, 0, apiKeyID, 0, 0, nil, nil, nil)
