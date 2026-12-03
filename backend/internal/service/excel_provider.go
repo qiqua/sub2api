@@ -232,7 +232,7 @@ func excelRequest(client *http.Client, req *http.Request) ([]byte, int, error) {
 		}
 		return nil, 0, errExcelUnavailable
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	const limit = 256 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(body) > limit {

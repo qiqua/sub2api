@@ -57,7 +57,7 @@ func validateOAuthImportGroups(ctx context.Context, tx *sql.Tx, platform string,
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	count := 0
 	for rows.Next() {
 		count++

@@ -73,7 +73,7 @@ func qualityTextParts(parts gjson.Result, kind string) (string, bool, bool) {
 		if len(chunk) > qualityAnswerLimit-text.Len() {
 			return "", false, true
 		}
-		text.WriteString(chunk)
+		_, _ = text.WriteString(chunk)
 	}
 	return text.String(), text.Len() != 0, false
 }
@@ -197,7 +197,7 @@ func qualityResponsesStream(model string, body []byte) (string, bool, bool) {
 				clipped = true
 				return false
 			}
-			delta.WriteString(part.Str)
+			_, _ = delta.WriteString(part.Str)
 		case "response.output_item.done":
 			item := v.Get("item")
 			if item.Get("type").Str == "reasoning" {
@@ -272,7 +272,7 @@ func qualityGeminiStream(model string, body []byte) (string, bool, bool) {
 				clipped = true
 				return false
 			}
-			text.WriteString(chunk.Str)
+			_, _ = text.WriteString(chunk.Str)
 		}
 		switch c.Get("finishReason").Str {
 		case "STOP":

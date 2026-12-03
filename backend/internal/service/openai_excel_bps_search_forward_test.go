@@ -247,7 +247,7 @@ func TestExcelBPSSearchForwardHTTPCancel(t *testing.T) {
 					r, w := io.Pipe()
 					go func() {
 						defer close(stopped)
-						defer w.Close()
+						defer func() { _ = w.Close() }()
 						close(started)
 						_, _ = io.WriteString(w, "data: {\"type\":\"response.in_progress\",\"usage\":{\"input_tokens\":4,\"output_tokens\":3}}\n\n")
 						<-req.Context().Done()

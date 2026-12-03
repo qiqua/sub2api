@@ -90,7 +90,7 @@ func (s *oauth429Store) transition(ctx context.Context, key service.OAuth429Task
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	f, err := lockOAuth429Fence(ctx, tx, key.AccountID)
 	if err != nil {
 		return err

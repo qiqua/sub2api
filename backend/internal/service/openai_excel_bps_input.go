@@ -184,7 +184,7 @@ func prepareExcelBPS(ctx context.Context, c *gin.Context, account *Account, body
 			if err != nil {
 				return "", err
 			}
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			raw, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 			id := gjson.GetBytes(raw, "openai_file_id").String()
 			if err != nil || len(raw) > 65536 || !gjson.ValidBytes(raw) || !basispoints.ValidAttachmentID(id) {

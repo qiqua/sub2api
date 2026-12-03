@@ -52,7 +52,7 @@ func TestM01WSContextRejectionConsumer(t *testing.T) {
 						t.Errorf("upstream upgrade: %v", err)
 						return
 					}
-					defer conn.CloseNow()
+					defer func() { _ = conn.CloseNow() }()
 					ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 					defer cancel()
 					for {
@@ -97,7 +97,7 @@ func TestM01WSContextRejectionConsumer(t *testing.T) {
 						})
 						defer server.Close()
 						client := dialPassthroughLifecycleClient(t, server)
-						defer client.CloseNow()
+						defer func() { _ = client.CloseNow() }()
 						_, frame, err := client.Read(ctx)
 						if tc.ordinary502 {
 							require.Error(t, err, "ordinary dial failure must not emit a context rejection frame")

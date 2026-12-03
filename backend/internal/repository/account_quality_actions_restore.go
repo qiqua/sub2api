@@ -25,7 +25,7 @@ func listOwnedQualityHolds(ctx context.Context, tx *sql.Tx, accountID, planID in
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var holds []ownedQualityHold
 	for rows.Next() {
 		var h ownedQualityHold

@@ -44,7 +44,7 @@ func (s *oauth429Store) SetCompactRoute(ctx context.Context, fallback string) er
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `UPDATE oauth_429_config SET compact_fallback=$1, revision=revision+1,
 		valid_since=GREATEST(clock_timestamp(), valid_since+interval '1 microsecond') WHERE singleton AND compact_fallback<>$1`, strings.TrimSpace(fallback))
 	if err != nil {
@@ -73,7 +73,7 @@ func (s *oauth429Store) SaveConfig(ctx context.Context, cfg service.OAuth429Conf
 	if err != nil {
 		return service.OAuth429Config{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	current, _, _, err := scanOAuth429Config(tx.QueryRowContext(ctx, oauth429ConfigQuery+` FOR UPDATE`))
 	if err != nil {
 		return service.OAuth429Config{}, err
@@ -110,7 +110,7 @@ func (s *oauth429Store) History(ctx context.Context, limit, offset int) ([]servi
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	tasks := make([]service.OAuth429Task, 0)
 	for rows.Next() {
 		var raw []byte

@@ -30,7 +30,7 @@ func (s *AccountTestService) ProbeOAuth429Native(ctx context.Context, account *A
 	}
 	status = resp.StatusCode
 	if resp.Body != nil {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 	}
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:

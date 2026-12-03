@@ -90,7 +90,7 @@ func TestExcelAuthorizationPinnedRefreshLock(t *testing.T) {
 	id := excelTestAccount(t)
 	db, err := sql.Open("postgres", integrationDSN)
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	first, second := NewExcelAuthorizationRepository(db), NewExcelAuthorizationRepository(integrationDB)
 	err = first.WithRefreshLock(ctx, id, func(locked context.Context) error {

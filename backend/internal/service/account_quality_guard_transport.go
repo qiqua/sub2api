@@ -143,7 +143,7 @@ func qualityHTTPWireModel(req *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	// Large multipart bodies and requests with repeated model fields have no unambiguous JSON target.
 	const limit = 8 << 20
 	if req.ContentLength > limit {

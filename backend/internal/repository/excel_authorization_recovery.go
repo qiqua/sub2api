@@ -145,13 +145,15 @@ func (r *excelAuthorizationRepository) ClaimProbes(ctx context.Context, limit in
 		for rows.Next() {
 			var c candidate
 			if err = rows.Scan(&c.id, &c.due); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return claims, err
 			}
 			candidates = append(candidates, c)
 		}
 		err = rows.Err()
-		rows.Close()
+		if closeErr := rows.Close(); err == nil {
+			err = closeErr
+		}
 		if err != nil {
 			return claims, err
 		}

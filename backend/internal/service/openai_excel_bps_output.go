@@ -16,7 +16,7 @@ import (
 
 func (s *OpenAIGatewayService) finishExcelBPS(ctx context.Context, c *gin.Context, resp *http.Response, plan *excelBPSConversion, result *OpenAIForwardResult, compact bool) (*OpenAIForwardResult, error) {
 	converted := plan.stream(ctx, resp.Body)
-	defer converted.Close()
+	defer func() { _ = converted.Close() }()
 	// Compact clients receive a validated window as a unit. An ordinary
 	// Responses stream can deliver converted items as they become available.
 	stream := result.Stream && !compact

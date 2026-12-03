@@ -80,7 +80,7 @@ func TestExcelBPSHistoryHTTPRoundTrip(t *testing.T) {
 				req.Header.Set("Thread-Id", thread)
 				resp, err := server.Client().Do(req)
 				require.NoError(t, err)
-				defer resp.Body.Close()
+				defer func() { _ = resp.Body.Close() }()
 				raw, err := io.ReadAll(resp.Body)
 				require.NoError(t, err)
 				require.Equal(t, status, resp.StatusCode, "%s", raw)

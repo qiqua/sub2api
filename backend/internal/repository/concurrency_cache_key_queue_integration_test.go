@@ -20,7 +20,9 @@ func admissionTestClients(t *testing.T) (*concurrencyCache, *concurrencyCache) {
 		client := redis.NewClient(&opts)
 		client.AddHook(prefix)
 		t.Cleanup(func() { _ = client.Close() })
-		return NewConcurrencyCache(client, testSlotTTLMinutes, 900).(*concurrencyCache)
+		cache, ok := NewConcurrencyCache(client, testSlotTTLMinutes, 900).(*concurrencyCache)
+		require.True(t, ok)
+		return cache
 	}
 	return newCache(), newCache()
 }

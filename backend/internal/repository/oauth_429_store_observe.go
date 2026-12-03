@@ -56,7 +56,7 @@ func (s *oauth429Store) Observe(ctx context.Context, o service.OAuth429Observati
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	f, err := lockOAuth429Fence(ctx, tx, o.AccountID)
 	if err != nil {
 		return err

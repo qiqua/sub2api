@@ -25,7 +25,7 @@ func validateOAuth429Groups(ctx context.Context, tx *sql.Tx, ids []int64) error 
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	count := 0
 	for rows.Next() {
 		count++
@@ -199,7 +199,7 @@ func removeOAuth429Groups(ctx context.Context, tx *sql.Tx, accountID int64, ids 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	removed := make([]int64, 0, len(ids))
 	for rows.Next() {
 		var id int64

@@ -40,7 +40,7 @@ func TestOAuth429BusinessWireOnly(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer secret-token")
 		resp, _ := g.doOpenAIUpstream(req, "", repo.account)
 		if resp != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}
 	}
 	status = 429

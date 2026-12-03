@@ -32,7 +32,7 @@ func (u *pauseQuizUpstream) Do(req *http.Request, _ string, accountID int64, _ i
 	require.Equal(u.t, u.accountID, accountID)
 	require.Equal(u.t, http.MethodPost, req.Method)
 	require.Equal(u.t, "https://quiz.invalid/v1/responses", req.URL.String())
-	defer req.Body.Close()
+	defer func() { _ = req.Body.Close() }()
 	body, err := io.ReadAll(req.Body)
 	require.NoError(u.t, err)
 	model := gjson.GetBytes(body, "model").Str

@@ -97,7 +97,7 @@ func (s *AccountTestService) qualityQuestion(ctx context.Context, a *Account, mo
 		return
 	}
 	if resp.Body != nil {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 	}
 	q.HTTPStatus = resp.StatusCode
 	switch resp.StatusCode {

@@ -72,7 +72,7 @@ func (r *scheduledTestPlanRepository) ListQualityActions(ctx context.Context, pl
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	actions := make([]service.AccountQualityAction, 0)
 	for rows.Next() {
 		var a service.AccountQualityAction

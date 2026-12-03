@@ -86,7 +86,7 @@ func (r *scheduledTestPlanRepository) Update(ctx context.Context, plan *service.
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	old, epoch, err := lockQualityPlan(ctx, tx, plan.ID)
 	if err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ func (r *scheduledTestPlanRepository) Delete(ctx context.Context, id int64) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	p, epoch, err := lockQualityPlan(ctx, tx, id)
 	if err != nil {
 		return err

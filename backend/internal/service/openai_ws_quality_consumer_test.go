@@ -72,7 +72,7 @@ func TestWSQualityConsumerMappedContinuation(t *testing.T) {
 			server, done := startPassthroughHookRecordingServer(t, ctx, svc, account, hooks)
 			defer server.Close()
 			client := dialPassthroughLifecycleClient(t, server)
-			defer client.CloseNow()
+			defer func() { _ = client.CloseNow() }()
 			require.Equal(t, "healthy", gjson.GetBytes(requirePassthroughUpstreamWrite(t, upstream, time.Second), "model").String())
 			upstream.Send(`{"type":"response.completed","response":{"id":"resp_one","model":"healthy"}}`)
 			_, err := readPassthroughLifecycleFrame(t, client, time.Second)
@@ -113,7 +113,7 @@ func TestWSQualityConsumerRejectsUnknownGroup(t *testing.T) {
 	server, done := startPassthroughHookRecordingServer(t, ctx, newWSQualityConsumerService(repo, upstream), passthroughLifecycleAccount(), hooks)
 	defer server.Close()
 	client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create","model":"healthy","group_id":782}`)
-	defer client.CloseNow()
+	defer func() { _ = client.CloseNow() }()
 	select {
 	case err := <-done:
 		require.ErrorIs(t, err, errAccountQualityHeld)
@@ -174,7 +174,7 @@ func TestWSQualityConsumerPooledContinuation(t *testing.T) {
 	server, done := startPassthroughHookRecordingServer(t, ctx, svc, account, hooks)
 	defer server.Close()
 	client := dialPassthroughLifecycleClient(t, server)
-	defer client.CloseNow()
+	defer func() { _ = client.CloseNow() }()
 	require.Equal(t, "wire-first", gjson.GetBytes(requirePassthroughUpstreamWrite(t, upstream, time.Second), "model").String())
 	upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"wire-first"}}`)
 	event, err := readPassthroughLifecycleFrame(t, client, time.Second)

@@ -69,7 +69,7 @@ func bpsCheck204(ctx context.Context, target string, rt http.RoundTripper) strin
 		}
 		return "transport"
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusNoContent:
 		return "healthy"

@@ -100,7 +100,7 @@ func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Acco
 	if err != nil || resp == nil || resp.Body == nil {
 		hold()
 		if resp != nil && resp.Body != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -124,7 +124,7 @@ func (s *OpenAIGatewayService) sendExcelBPS(ctx context.Context, account *Accoun
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
 	code := ""
 	if readErr == nil && len(raw) <= upstreamContextEvidenceLimit && gjson.ValidBytes(raw) {
@@ -204,7 +204,7 @@ func (s *OpenAIGatewayService) ProbeExcel(ctx context.Context, account *Account,
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return ErrExcelRejected
 	}
@@ -292,7 +292,7 @@ func excelProbeAnswer(output gjson.Result, nonce string) bool {
 				valid = false
 				return false
 			}
-			answer.WriteString(text.Str)
+			_, _ = answer.WriteString(text.Str)
 			return true
 		})
 		return valid

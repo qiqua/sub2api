@@ -89,6 +89,15 @@ type excelIssuerFixture struct {
 	errorCode string
 }
 
+func excelFixtureTransport(t *testing.T, server *httptest.Server) *http.Transport {
+	t.Helper()
+	transport, ok := server.Client().Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected fixture transport: %T", server.Client().Transport)
+	}
+	return transport
+}
+
 func newExcelIssuerFixture(t *testing.T, configure ...func(*excelIssuerFixture)) *excelIssuerFixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -160,7 +169,12 @@ func newExcelIssuerFixture(t *testing.T, configure ...func(*excelIssuerFixture))
 		}
 		if i != 2 { // An OIDC refresh may omit the ID token.
 			if _, present := identity["at_hash"]; !present {
-				sum := sha256.Sum256([]byte(response["access_token"].(string)))
+				token, ok := response["access_token"].(string)
+				if !ok {
+					t.Error("fixture access token must be a string")
+					return
+				}
+				sum := sha256.Sum256([]byte(token))
 				identity["at_hash"] = base64.RawURLEncoding.EncodeToString(sum[:16])
 			}
 			response["id_token"] = sign(identity)
@@ -170,7 +184,7 @@ func newExcelIssuerFixture(t *testing.T, configure ...func(*excelIssuerFixture))
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
 	f.provider.issuer = server.URL
-	f.provider.transport = server.Client().Transport.(*http.Transport)
+	f.provider.transport = excelFixtureTransport(t, server)
 	return f
 }
 
@@ -230,16 +244,23 @@ func TestExcelProviderErrorClassification(t *testing.T) {
 	}
 }
 
-func TestExcelProviderRejectsInvalidTokens(t *testing.T) {
-	wrongIdentity := func(c jwt.MapClaims, field string) {
-		c["https://api.openai.com/auth"].(map[string]any)[field] = "different"
+func changeExcelFixtureIdentity(t *testing.T, claims jwt.MapClaims, field string) {
+	t.Helper()
+	auth, ok := claims["https://api.openai.com/auth"].(map[string]any)
+	if !ok || auth == nil {
+		t.Error("fixture auth claim must be an object")
+		return
 	}
+	auth[field] = "different"
+}
+
+func TestExcelProviderRejectsInvalidTokens(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(at, id jwt.MapClaims, reply map[string]any)
 	}{
-		{"workspace", func(at, id jwt.MapClaims, _ map[string]any) { wrongIdentity(id, "chatgpt_account_id") }},
-		{"user", func(at, id jwt.MapClaims, _ map[string]any) { wrongIdentity(at, "chatgpt_user_id") }},
+		{"workspace", func(at, id jwt.MapClaims, _ map[string]any) { changeExcelFixtureIdentity(t, id, "chatgpt_account_id") }},
+		{"user", func(at, id jwt.MapClaims, _ map[string]any) { changeExcelFixtureIdentity(t, at, "chatgpt_user_id") }},
 		{"nonce", func(at, id jwt.MapClaims, _ map[string]any) { delete(id, "nonce") }},
 		{"subject", func(at, id jwt.MapClaims, _ map[string]any) { id["sub"] = "different" }},
 		{"issuer", func(at, id jwt.MapClaims, _ map[string]any) { id["iss"] = "https://other.example" }},
@@ -273,7 +294,7 @@ func TestExcelProviderRefreshRejectsIdentityDriftWithoutIDToken(t *testing.T) {
 			f := newExcelIssuerFixture(t, func(f *excelIssuerFixture) {
 				f.change = func(i int, at, id jwt.MapClaims, _ map[string]any) {
 					if i == 2 {
-						at["https://api.openai.com/auth"].(map[string]any)[field] = "different"
+						changeExcelFixtureIdentity(t, at, field)
 					}
 				}
 			})
@@ -338,7 +359,7 @@ func TestExcelProviderKeepsTokenRequestOnSelectedExit(t *testing.T) {
 	if tryExchange() == nil || posts.Load() != 0 {
 		t.Fatal("untrusted TLS issuer accepted")
 	}
-	p.transport = issuer.Client().Transport.(*http.Transport)
+	p.transport = excelFixtureTransport(t, issuer)
 	ctx = excelProviderProxyContext(t.Context(), 42, "invalid://broken-sensitive-proxy")
 	if err := tryExchange(); err == nil || strings.Contains(err.Error(), "sensitive") || posts.Load() != 0 {
 		t.Fatal("invalid fallback proxy bypassed or disclosed")

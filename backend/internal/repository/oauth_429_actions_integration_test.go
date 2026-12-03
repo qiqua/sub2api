@@ -58,7 +58,7 @@ func oauth429ApplyInTx(t *testing.T, db *sql.DB, task *service.OAuth429Task, cfg
 	ctx := context.Background()
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err := applyOAuth429Actions(ctx, tx, task, cfg); err != nil {
 		return err
 	}

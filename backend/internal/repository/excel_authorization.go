@@ -35,7 +35,7 @@ func (r *excelAuthorizationRepository) transaction(ctx context.Context, fn func(
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = fn(tx); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (r *excelAuthorizationRepository) WithRefreshLock(ctx context.Context, id i
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	const lockKey = `hashtextextended('excel:grant:' || $1::text,0)`
 	var acquired bool
 	if err = conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(`+lockKey+`)`, id).Scan(&acquired); err != nil {
@@ -98,7 +98,7 @@ func (r *excelAuthorizationRepository) History(ctx context.Context, id int64) ([
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var events []service.ExcelEvent
 	for rows.Next() {
 		var e service.ExcelEvent

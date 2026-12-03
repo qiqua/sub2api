@@ -66,7 +66,7 @@ func (r *scheduledTestPlanRepository) ClaimQuality(ctx context.Context, expected
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	p, epoch, err := lockQualityPlan(ctx, tx, expected.ID)
 	if err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (r *scheduledTestPlanRepository) FinishQuality(ctx context.Context, run *se
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	p, epoch, err := lockQualityPlan(ctx, tx, run.PlanID)
 	if err != nil {
 		return err
@@ -248,7 +248,7 @@ func (r *scheduledTestPlanRepository) ReleaseQuality(ctx context.Context, planID
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	p, epoch, err := lockQualityPlan(ctx, tx, planID)
 	if err != nil {
 		return err
@@ -279,7 +279,7 @@ func (r *scheduledTestPlanRepository) ListQualityHolds(ctx context.Context, plan
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.AccountQualityHold{}
 	for rows.Next() {
 		var h service.AccountQualityHold
@@ -300,7 +300,7 @@ func (r *scheduledTestPlanRepository) ListQualityRuns(ctx context.Context, planI
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.AccountQualityRun{}
 	for rows.Next() {
 		var v service.AccountQualityRun

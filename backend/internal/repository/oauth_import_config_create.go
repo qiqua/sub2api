@@ -63,7 +63,7 @@ func existingImport(ctx context.Context, tx *sql.Tx, a *service.Account, digest 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		candidate := service.Account{Platform: a.Platform, Type: service.AccountTypeOAuth}
 		var raw []byte

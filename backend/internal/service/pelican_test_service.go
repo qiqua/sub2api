@@ -62,7 +62,7 @@ func recordPelicanTestEvent(c *gin.Context, event TestEvent) {
 		return
 	}
 	if run, ok := pelicanTestRunFromContext(c.Request.Context()); ok {
-		run.output.WriteString(event.Text)
+		_, _ = run.output.WriteString(event.Text)
 	}
 }
 

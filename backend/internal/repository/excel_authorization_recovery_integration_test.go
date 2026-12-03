@@ -346,7 +346,7 @@ func TestExcelRecoveryIntervalAndAdditiveGroup(t *testing.T) {
 func TestExcelRecoveryUpgradeRequiresNewConsent(t *testing.T) {
 	tx, err := integrationDB.Begin()
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	_, err = tx.Exec(`CREATE SCHEMA excel_recovery_upgrade; SET LOCAL search_path TO excel_recovery_upgrade;
 		CREATE TABLE accounts (id bigint PRIMARY KEY, credentials jsonb, extra jsonb, platform text, type text,
 		parent_account_id bigint, proxy_id bigint, status text, schedulable boolean, expires_at timestamptz,
@@ -393,7 +393,7 @@ func TestExcelRecoverySchedulerFailureRollsBack403(t *testing.T) {
 	// disable and history inserts have all succeeded inside the transaction.
 	conn, err := integrationDB.Conn(ctx)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, err = conn.ExecContext(ctx, `CREATE TEMPORARY TABLE scheduler_outbox (LIKE scheduler_outbox INCLUDING ALL, CHECK (event_type <> 'account_changed'))`)
 	require.NoError(t, err)
 	defer func() {

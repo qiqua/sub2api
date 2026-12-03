@@ -181,7 +181,7 @@ func TestQualityActionsObservationAndAuditProjection(t *testing.T) {
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	shared := AccountActionRecord{Source: "bps", AccountID: p.AccountID, OwnerID: p.ID, Kind: "bps", Operation: "restore_conflict",
 		Details: map[string]any{"conflict_fields": []string{"openai_excel_bps_models", "private-field"}}}
 	require.NoError(t, RecordAccountActionTx(ctx, tx, shared, false))
@@ -201,7 +201,7 @@ func TestQualityActionsOutboxFailureRollsBackHoldAndAudit(t *testing.T) {
 	r, p := newQualityWorkerFixture(t)
 	tx, err := r.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	locked, epoch, err := lockQualityPlan(ctx, tx, p.ID)
 	require.NoError(t, err)
 	// Only this connection sees the failing outbox. Exercise the production

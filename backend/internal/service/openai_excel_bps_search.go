@@ -33,7 +33,7 @@ func (p *excelBPSConversion) executeSearch(ctx context.Context, query string) (b
 	if err != nil {
 		return empty, excelBPSSearchSendError(ctx, "search_http", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
 	if err != nil {
 		if ctx.Err() != nil {
