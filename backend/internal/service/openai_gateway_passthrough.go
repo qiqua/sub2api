@@ -2274,6 +2274,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
 	// pendingLines 在首个可见输出前保留前导事件，确保无输出失败仍可安全 failover。
 	pendingLines := make([]string, 0, 8)
+	// After output starts, hold only the current frame's metadata until its
+	// data is classified. A canonical rejection replaces the whole frame.
+	pendingFrameStart := 0
 
 	// ── 首个可见输出之前的下游 keepalive ──────────────────────────────────
 	//
@@ -2331,7 +2334,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 				return false
 			}
 		}
+		clear(pendingLines)
 		pendingLines = pendingLines[:0]
+		pendingFrameStart = 0
 		return true
 	}
 	ensureResponseFailedTerminal := func() {
@@ -2506,7 +2511,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 		}
 		lineStartsClientOutput := false
 		forceFlushFailedEvent := false
-		if data, ok := extractOpenAISSEDataLine(line); ok {
+		data, isData := extractOpenAISSEDataLine(line)
+		if isData {
 			dataBytes := []byte(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
@@ -2684,6 +2690,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
 		}
+		if suppressCurrentEvent {
+			pendingLines = pendingLines[:pendingFrameStart]
+		}
 		if line == "" {
 			pendingSSEEventType = ""
 			if suppressCurrentEvent {
@@ -2694,23 +2703,21 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 		}
 
 		if !clientDisconnected && !failureDelivered && !suppressCurrentEvent {
-			if !clientOutputStarted && !lineStartsClientOutput {
+			if (!clientOutputStarted && !lineStartsClientOutput) || (!isData && line != "" && !flushPending) {
 				pendingLines = append(pendingLines, line)
+				if line == "" {
+					pendingFrameStart = len(pendingLines)
+				}
 				continue
 			}
 			// 真实输出开始，心跳的使命结束。停拍是幂等的，且会与心跳 goroutine
 			// 建立 happens-before —— 之后 ResponseWriter 由本循环独占。
 			if !clientOutputStarted {
 				stopKeepalive()
-			}
-			if !clientOutputStarted && len(pendingLines) > 0 {
 				applyAttemptResponseHeaders()
-				if !writePendingLines() {
-					continue
-				}
 			}
-			if !clientOutputStarted && lineStartsClientOutput {
-				applyAttemptResponseHeaders()
+			if len(pendingLines) > 0 && !writePendingLines() {
+				continue
 			}
 			if _, err := fmt.Fprintln(w, line); err != nil {
 				clientDisconnected = true

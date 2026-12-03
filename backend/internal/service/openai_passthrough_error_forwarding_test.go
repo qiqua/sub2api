@@ -440,16 +440,28 @@ func TestOpenAIGatewayService_APIKeyPassthrough_StructuredErrorHardening(t *test
 		require.NotContains(t, body, "tok-abcdef")
 	})
 
-	t.Run("non-scalar code is not forwarded", func(t *testing.T) {
+	t.Run("context rejection replaces non-scalar code with the canonical error", func(t *testing.T) {
 		rec, c := newOpenAIPassthroughErrorTestContext()
 		forwardOpenAIPassthroughErrorForTest(t, c, http.StatusBadRequest,
-			`{"error":{"message":"Your input exceeds the context window of this model.","type":"invalid_request_error","code":{"internal_token":"tok-abcdef"}}}`,
+			`{"error":{"message":"Your input exceeds the context window of this model: private-provider-detail","type":"invalid_request_error","code":{"internal_token":"tok-abcdef"}}}`,
 			map[string]any{"api_key": "sk-test"})
 		require.Equal(t, http.StatusBadRequest, rec.Code)
-		body := rec.Body.String()
-		require.False(t, gjson.Get(body, "error.code").Exists())
-		require.NotContains(t, body, "tok-abcdef")
-		require.Contains(t, gjson.Get(body, "error.message").String(), "exceeds the context window")
+		require.JSONEq(t, `{"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"Input exceeds the model context window. Shorten or compact the conversation and try again."}}`, rec.Body.String())
+	})
+
+	t.Run("non-scalar code is not forwarded", func(t *testing.T) {
+		rec, c := newOpenAIPassthroughErrorTestContext()
+		rules := &ErrorPassthroughService{}
+		rules.setLocalCache([]*model.ErrorPassthroughRule{{
+			Enabled: true, ErrorCodes: []int{http.StatusBadRequest}, MatchMode: model.MatchModeAny,
+			Platforms: []string{PlatformOpenAI}, PassthroughCode: true, PassthroughBody: true,
+		}})
+		BindErrorPassthroughService(c, rules)
+		forwardOpenAIPassthroughErrorForTest(t, c, http.StatusBadRequest,
+			`{"error":{"message":"Invalid input.","type":"invalid_request_error","param":"input","code":{"internal_token":"tok-abcdef"}}}`,
+			map[string]any{"api_key": "sk-test"})
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.JSONEq(t, `{"error":{"type":"invalid_request_error","message":"Invalid input.","param":"input"}}`, rec.Body.String())
 	})
 
 	t.Run("oversized fields are dropped", func(t *testing.T) {

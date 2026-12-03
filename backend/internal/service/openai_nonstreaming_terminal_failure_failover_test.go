@@ -105,8 +105,24 @@ func TestNonStreamingSSEToJSON_UnclassifiedFailedEventFailsOver(t *testing.T) {
 	require.Empty(t, rec.Body.String())
 }
 
-// 「response.failed 必须回写协议错误」这一契约没有丢：明确不可重试的错误仍写 502。
+// Only a classified context rejection takes the canonical 400 path; other
+// non-retryable terminal failures retain the upstream protocol error (502).
 func TestNonStreamingSSEToJSON_NonRetryableFailedEventStillWritesProtocolError(t *testing.T) {
+	t.Run("context_window", func(t *testing.T) {
+		c, rec := newNonStreamingFailoverContext(t)
+		body := sseTerminalBody("response.failed",
+			`{"type":"response.failed","response":{"id":"private-upstream-id","status":"failed","output":[],"error":{"code":"upstream_error","message":"input exceeds the context window: private-provider-detail"}}}`)
+		result, err := newNonStreamingFailoverService().handleSSEToJSON(newNonStreamingSSEResponse(), c,
+			newNonStreamingFailoverAccount(), body, "model", "model")
+		require.Nil(t, result)
+		require.ErrorIs(t, err, ErrUpstreamContextRejection)
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.JSONEq(t, `{"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"Input exceeds the model context window. Shorten or compact the conversation and try again."}}`, rec.Body.String())
+		var failoverErr *UpstreamFailoverError
+		require.False(t, errors.As(err, &failoverErr))
+		require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
+	})
+
 	cases := []struct {
 		name    string
 		data    string
@@ -116,11 +132,6 @@ func TestNonStreamingSSEToJSON_NonRetryableFailedEventStillWritesProtocolError(t
 			name:    "invalid_request",
 			data:    `{"type":"response.failed","error":{"type":"invalid_request_error","code":"invalid_request","message":"unknown parameter foo"}}`,
 			wantMsg: "unknown parameter foo",
-		},
-		{
-			name:    "context_window",
-			data:    `{"type":"response.failed","response":{"id":"resp_failed","status":"failed","output":[],"error":{"code":"upstream_error","message":"input exceeds the context window"}}}`,
-			wantMsg: "input exceeds the context window",
 		},
 		{
 			name:    "content_policy",

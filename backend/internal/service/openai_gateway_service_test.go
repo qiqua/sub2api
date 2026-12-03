@@ -2841,6 +2841,7 @@ func TestOpenAIStreamingPassthroughResponseFailedAfterOutputSanitizesVerboseResp
 			"event: response.output_text.delta",
 			`data: {"type":"response.output_text.delta","delta":"partial"}`,
 			"",
+			"id: private-provider-event-id",
 			"event: response.failed",
 			"data: " + failedPayload,
 			"",
@@ -2848,14 +2849,20 @@ func TestOpenAIStreamingPassthroughResponseFailedAfterOutputSanitizesVerboseResp
 		Header: http.Header{"X-Request-Id": []string{"rid-pass-failed-after-output"}},
 	}
 
-	_, err := svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI, Name: "acc"}, time.Now(), "", "")
+	result, err := svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI, Name: "acc"}, time.Now(), "", "")
 	require.ErrorIs(t, err, ErrUpstreamContextRejection)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, 123, result.usage.InputTokens)
 
 	body := rec.Body.String()
-	require.Contains(t, body, "event: response.failed")
-	require.Contains(t, body, "context_length_exceeded")
-	require.Contains(t, body, `"type":"invalid_request_error"`)
-	require.Equal(t, 1, strings.Count(body, "event: response.failed"))
+	events := parseCompactBridgeSSE(t, body)
+	require.Len(t, events, 3)
+	require.Equal(t, "response.created", events[0][0])
+	require.Equal(t, "response.output_text.delta", events[1][0])
+	require.Equal(t, "partial", gjson.Get(events[1][1], "delta").String())
+	require.Equal(t, "response.failed", events[2][0])
+	require.JSONEq(t, `{"type":"invalid_request_error","code":"context_length_exceeded","message":"Input exceeds the model context window. Shorten or compact the conversation and try again."}`, gjson.Get(events[2][1], "response.error").Raw)
+	require.NotContains(t, body, "private-provider-event-id")
 	require.NotContains(t, body, "You are GPT-5.1 running in the Codex CLI")
 	require.NotContains(t, body, `"instructions"`)
 	require.NotContains(t, body, `"text":"large"`)
