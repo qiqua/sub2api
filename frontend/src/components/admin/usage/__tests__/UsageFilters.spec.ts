@@ -49,7 +49,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => messages[key] ?? key,
+      t: (key: string, params?: { count: number }) => key === 'common.activeFilterCount' ? `${params?.count} active` : messages[key] ?? key,
     }),
   }
 })
@@ -232,6 +232,63 @@ describe('UsageFilters — user search dropdown', () => {
     pendingSearch.resolve([{ id: 3, email: 'stale@test.com', deleted: false }])
     await flushPromises()
     expect(wrapper.text()).not.toContain('stale@test.com')
+  })
+})
+
+describe('usage filter disclosure', () => {
+  it('counts only conditions used by the active tab, including balance billing and matched models', async () => {
+    const wrapper = mount(UsageFilters, {
+      props: {
+        modelValue: { ...defaultFilters(), billing_type: 0, upstream_model_mismatch: false, native_compaction_v2: false,
+          account_id: 0, model: ' ', error_phase: 'request', status_code: 429 },
+        startDate: '2026-05-01', endDate: '2026-05-28', collapsible: true, exporting: false
+      },
+      global: { stubs: { Select: true } }
+    })
+    const trigger = wrapper.get('button[aria-controls]')
+    expect(trigger.text()).toContain('2 active')
+    await trigger.trigger('click')
+    await wrapper.setProps({ mode: 'ranking' })
+    expect(trigger.text()).toContain('1 active')
+    await wrapper.setProps({ mode: 'errors' })
+    expect(trigger.text()).toContain('2 active')
+    wrapper.unmount()
+  })
+
+  it('dismisses the focused model listbox, retaining both search drafts without applying filters', async () => {
+    const wrapper = mount(UsageFilters, {
+      attachTo: document.body,
+      props: {
+        modelValue: defaultFilters(), modelOptions: ['alpha', 'beta'], startDate: '', endDate: '',
+        collapsible: true, exporting: false
+      }
+    })
+    try {
+      const disclosure = wrapper.get('button[aria-controls]')
+      const user = wrapper.get<HTMLInputElement>('input[placeholder="Search user..."]')
+      await user.setValue('alice')
+      const model = wrapper.findAll('button.select-trigger').find(button => button.text() === 'All Models')!
+      await model.trigger('click')
+      await flushPromises()
+      const draft = document.querySelector<HTMLInputElement>('[role="listbox"] input')!
+      draft.value = 'bet'
+      draft.dispatchEvent(new Event('input', { bubbles: true }))
+      draft.focus()
+      await disclosure.trigger('click')
+      expect(document.activeElement).toBe(disclosure.element)
+      expect(document.querySelector('[role="listbox"]')).toBeNull()
+      expect(user.isVisible()).toBe(false)
+      expect(disclosure.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.findAll('button').find(button => button.text() === 'Refresh')?.isVisible()).toBe(true)
+      await disclosure.trigger('click')
+      expect(user.element.value).toBe('alice')
+      await model.trigger('click')
+      expect(document.querySelector<HTMLInputElement>('[role="listbox"] input')?.value).toBe('bet')
+      expect(wrapper.emitted('change')).toBeUndefined()
+      expect(disclosure.text()).toContain('0 active')
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

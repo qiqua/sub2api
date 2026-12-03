@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { bulkUpdate } from '../keys'
+import { bulkUpdate, create, list, update } from '../keys'
 
-const { put } = vi.hoisted(() => ({ put: vi.fn() }))
-vi.mock('../client', () => ({ apiClient: { put } }))
+const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+vi.mock('../client', () => ({ apiClient: { get, post, put } }))
 
 describe('API key bulk updates', () => {
   beforeEach(() => {
@@ -59,5 +59,45 @@ describe('API key bulk updates', () => {
   it('does not send requests when no keys are selected', async () => {
     expect(await bulkUpdate([], { quota: 0 })).toEqual({ succeededIds: [], failures: [] })
     expect(put).not.toHaveBeenCalled()
+  })
+})
+
+describe('API key concurrency contract', () => {
+  beforeEach(() => {
+    post.mockReset().mockResolvedValue({ data: {} })
+    put.mockReset().mockResolvedValue({ data: {} })
+    get.mockReset()
+  })
+
+  it.each([{}, { concurrency_limit: 0 }, { concurrency_limit: 7 }, { concurrency_limit: 2147483647 }])(
+    'preserves the exact concurrency fields %j across mutations', async (limits) => {
+      await create('primary', undefined, undefined, undefined, undefined, undefined, undefined, limits)
+      await update(1, { ...limits, name: 'renamed' })
+      await bulkUpdate([2, 3], { ...limits, status: 'active' })
+      expect(post.mock.calls[0]).toStrictEqual(['/keys', { name: 'primary', ...limits }])
+      expect(put.mock.calls).toStrictEqual([
+        ['/keys/1', { name: 'renamed', ...limits }],
+        ['/keys/2', { status: 'active', ...limits }],
+        ['/keys/3', { status: 'active', ...limits }],
+      ])
+    }
+  )
+
+  it.each([-1, 0.5, 2147483648, Infinity, NaN, null, '0', false])(
+    'rejects invalid runtime limit %j before making any request', async (value) => {
+      const limits = { concurrency_limit: value as number }
+      await expect(create('primary', undefined, undefined, undefined, undefined, undefined, undefined, limits))
+        .rejects.toThrow('concurrency_limit')
+      await expect(update(1, limits)).rejects.toThrow('concurrency_limit')
+      await expect(bulkUpdate([1, 2], limits)).rejects.toThrow('concurrency_limit')
+      expect(post).not.toHaveBeenCalled()
+      expect(put).not.toHaveBeenCalled()
+    }
+  )
+
+  it('retains absent and measured queue counts in list responses', async () => {
+    const items = [{ id: 1, concurrency_limit: 2 }, { id: 2, concurrency_limit: 3, waiting_count: 0 }]
+    get.mockResolvedValue({ data: { items } })
+    expect((await list()).items).toStrictEqual(items)
   })
 })

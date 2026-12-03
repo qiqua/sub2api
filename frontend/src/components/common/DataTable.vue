@@ -73,10 +73,10 @@
             :data-field="column.key"
             class="flex min-w-0 items-start justify-between gap-4"
           >
-            <span class="shrink-0 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
+            <span class="max-w-[50%] shrink-0 [overflow-wrap:anywhere] text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
               {{ column.label }}
             </span>
-            <div class="min-w-0 max-w-full flex-1 break-words text-right text-sm text-gray-900 dark:text-gray-100">
+            <div class="min-w-0 max-w-full flex-1 [overflow-wrap:anywhere] text-right text-sm text-gray-900 dark:text-gray-100">
               <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]" :expanded="actionsExpanded">
                 {{ column.formatter ? column.formatter(row[column.key], row) : row[column.key] }}
               </slot>
@@ -96,11 +96,22 @@
     class="table-wrapper"
     :class="{
       'actions-expanded': actionsExpanded,
-      'is-scrollable': isScrollable
+      'is-scrollable': isScrollable,
+      'resizing-columns': dragging
     }"
+    :style="resizingEnabled && columns[0]?.key === 'select' ? { '--select-col-width': `${widthOf(columns[0])}px` } : undefined"
   >
-    <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
-      <thead class="table-header bg-gray-50 dark:bg-dark-800">
+    <span v-if="resizingEnabled" :id="resizeHelpId" class="sr-only">{{ t('common.columnResizeHelp') }}</span>
+    <table
+      class="divide-y divide-gray-200 dark:divide-dark-700"
+      :class="resizingEnabled ? 'table-fixed sized-columns' : 'w-full min-w-max'"
+      :style="resizingEnabled ? { width: `${tableWidth}px`, minWidth: 0 } : undefined"
+    >
+      <colgroup v-if="resizingEnabled">
+        <col v-if="selectable" style="width: 44px" />
+        <col v-for="column in columns" :key="column.key" :style="{ width: `${widthOf(column)}px` }" />
+      </colgroup>
+      <thead class="table-header bg-gray-50 dark:bg-dark-800" @pointerdown.capture="trackHeaderPointer">
         <tr>
           <th
             v-if="selectable"
@@ -129,7 +140,7 @@
               getStickyColumnClass(column, index),
               column.class
             ]"
-            @click="column.sortable && handleSort(column.key)"
+            @click="column.sortable && ($event.detail === 0 || !pointerStartedOnResizer) && handleSort(column.key)"
           >
             <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
               <slot
@@ -163,6 +174,23 @@
                 </svg>
               </span>
             </div>
+            <span
+              v-if="resizingEnabled && column.resizable !== false"
+              role="separator"
+              tabindex="0"
+              class="column-resizer"
+              aria-orientation="vertical"
+              :aria-label="t('common.resizeColumn', { column: column.label || column.key })"
+              :aria-describedby="resizeHelpId"
+              :aria-valuemin="minimum(column)"
+              :aria-valuemax="maximum(column)"
+              :aria-valuenow="widthOf(column)"
+              :aria-valuetext="t('common.columnWidthPixels', { width: widthOf(column) })"
+              @pointerdown.stop.prevent="start($event, column)"
+              @keydown="keyboard($event, column)"
+              @click.stop
+              @dblclick.stop.prevent="reset(column)"
+            ></span>
           </th>
         </tr>
       </thead>
@@ -235,7 +263,8 @@
               v-for="(column, colIndex) in columns"
               :key="column.key"
               :class="[
-                'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
+                'py-4 text-sm text-gray-900 dark:text-gray-100',
+                resizingEnabled ? 'whitespace-normal [overflow-wrap:anywhere]' : 'whitespace-nowrap',
                 getAdaptivePaddingClass(),
                 getStickyColumnClass(column, colIndex),
                 column.class
@@ -263,10 +292,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch, nextTick, useId } from 'vue'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@tanstack/vue-virtual'
 import { useI18n } from 'vue-i18n'
 import type { Column } from './types'
+import { useColumnWidths } from '@/composables/useColumnWidths'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
@@ -433,6 +463,9 @@ interface Props {
   columns: Column[]
   data: any[]
   loading?: boolean
+  resizableColumns?: boolean
+  /** A dedicated width preference key scoped to the page and authenticated user. */
+  columnWidthStorageKey?: string
   stickyFirstColumn?: boolean
   stickyActionsColumn?: boolean
   expandableActions?: boolean
@@ -483,6 +516,16 @@ const props = withDefaults(defineProps<Props>(), {
   selectable: false,
   selectedKeys: () => []
 })
+
+const resizeHelpId = useId()
+const resizingEnabled = computed(() => !!props.resizableColumns && isDesktopViewport.value)
+const { widthOf, minimum, maximum, start, keyboard, reset, dragging } = useColumnWidths(
+  () => props.columns, () => props.columnWidthStorageKey, resizingEnabled
+)
+const tableWidth = computed(() => resizingEnabled.value
+  ? props.columns.reduce((total, column) => total + widthOf(column), props.selectable ? 44 : 0)
+  : 0)
+watch(tableWidth, checkScrollable, { flush: 'post' })
 
 const sortKey = ref<string>('')
 const sortOrder = ref<'asc' | 'desc'>('asc')
@@ -667,6 +710,14 @@ watch(actionsExpanded, async () => {
   await nextTick()
   checkScrollable()
 })
+
+// After Escape releases capture, Chromium can deliver the final click to the th.
+// A genuine header press starts a new gesture; keyboard clicks have detail 0.
+let pointerStartedOnResizer = false
+function trackHeaderPointer(event: PointerEvent) {
+  if (event.isPrimary === false || event.button !== 0) return
+  pointerStartedOnResizer = event.target instanceof Element && !!event.target.closest('.column-resizer')
+}
 
 const handleSort = (key: string) => {
   let newOrder: 'asc' | 'desc' = 'asc'
@@ -960,6 +1011,52 @@ defineExpose({
   flex: 1;
   min-height: 0;
   isolation: isolate;
+}
+
+.column-resizer {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.column-resizer::after {
+  content: '';
+  position: absolute;
+  inset-block: 25%;
+  right: 1px;
+  border-right: 1px solid currentColor;
+}
+
+.column-resizer:hover::after,
+.column-resizer:focus-visible::after {
+  inset-block: 10%;
+  border-right-width: 3px;
+}
+
+.column-resizer:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.resizing-columns {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.sized-columns th {
+  overflow-wrap: anywhere;
+}
+
+.table-wrapper .sized-columns :is(th, td) {
+  padding-inline: 0.5rem;
+}
+
+.table-wrapper .sized-columns th:has(.column-resizer) {
+  padding-right: 1rem;
 }
 
 /* 表头容器，确保在滚动时覆盖表体内容 */

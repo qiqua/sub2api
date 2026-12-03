@@ -144,6 +144,29 @@ const baseImageRow = {
   image_size_breakdown: null,
 }
 
+it('restores the width of the actual model column after remount without dispatching server sort', async () => {
+  const key = 'admin:usage:column-widths:5'
+  localStorage.removeItem(key)
+  const mountLogs = () => mount(UsageTable, {
+    props: {
+      data: [], columns: [{ key: 'model', label: 'Model', width: 240, sortable: true }],
+      resizableColumns: true, serverSideSort: true, columnWidthStorageKey: key
+    },
+    global: { stubs: { EmptyState: true, Icon: true } }
+  })
+  const first = mountLogs()
+  await first.get('[role="separator"]').trigger('keydown', { key: 'ArrowLeft', shiftKey: true })
+  expect(first.emitted('sort')).toBeUndefined()
+  expect(first.get('col').element.style.width).toBe('216px')
+  first.unmount()
+  const second = mountLogs()
+  expect(second.get('[role="separator"]').attributes('aria-valuenow')).toBe('216')
+  await second.get('th').trigger('click')
+  expect(second.emitted('sort')).toEqual([['model', 'asc']])
+  second.unmount()
+  localStorage.removeItem(key)
+})
+
 describe('admin UsageTable tooltip', () => {
   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }

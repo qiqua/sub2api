@@ -2,15 +2,18 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-wrap-reverse items-start justify-between gap-3">
-          <AccountTableFilters
-            v-model:searchQuery="params.search"
-            :filters="params"
-            :groups="groups"
-            @update:filters="(newFilters) => Object.assign(params, newFilters)"
-            @change="debouncedReload"
-            @update:searchQuery="debouncedReload"
-          />
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <button
+            ref="triggerRef"
+            type="button"
+            class="btn btn-secondary gap-2"
+            :aria-expanded="expanded"
+            :aria-controls="filterPanelId"
+            @click="toggleFilters"
+          >
+            {{ t(expanded ? 'common.hideFilters' : 'common.showFilters') }}
+            <span>{{ t('common.activeFilterCount', { count: activeFilterCount }) }}</span>
+          </button>
           <AccountTableActions
             :loading="loading"
             @refresh="handleManualRefresh"
@@ -182,6 +185,16 @@
             </template>
           </AccountTableActions>
         </div>
+        <div v-show="expanded" :id="filterPanelId" ref="panelRef" class="mt-3">
+          <AccountTableFilters
+            v-model:searchQuery="params.search"
+            :filters="params"
+            :groups="groups"
+            @update:filters="(newFilters) => Object.assign(params, newFilters)"
+            @update:searchQuery="debouncedReload"
+            @change="debouncedReload"
+          />
+        </div>
         <div
           v-if="hasPendingListSync"
           class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200"
@@ -224,6 +237,8 @@
           default-sort-key="name"
           default-sort-order="asc"
           :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
+          resizable-columns
+          :column-width-storage-key="columnWidthStorageKey"
           :estimate-row-height="156"
           :overscan="5"
           :virtualize-threshold="50"
@@ -233,12 +248,14 @@
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               :checked="allVisibleSelected"
+              :indeterminate="someVisibleSelected"
+              :aria-label="t('common.selectAll')"
               @click.stop
               @change="toggleSelectAllVisible($event)"
             />
           </template>
           <template #cell-select="{ row }">
-            <input type="checkbox" :checked="isSelected(row.id)" @change="toggleSel(row.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+            <input type="checkbox" :checked="isSelected(row.id)" :aria-label="row.name" @click.stop @change="toggleSel(row.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
           </template>
           <template #cell-id="{ value }">
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
@@ -250,20 +267,20 @@
                   v-if="accountHomepageUrl(row)"
                   :content="accountHomepageUrl(row)"
                   width-class="w-max max-w-sm break-all"
-                  class="-ml-1"
+                  class="-ml-1 min-w-0"
                 >
                   <template #trigger>
                     <a
                       :href="accountHomepageUrl(row)"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="border-b border-dotted border-gray-300 font-medium text-gray-900 dark:border-dark-600 dark:text-white"
+                      class="whitespace-normal [overflow-wrap:anywhere] border-b border-dotted border-gray-300 font-medium text-gray-900 dark:border-dark-600 dark:text-white"
                     >
                       {{ value }}
                     </a>
                   </template>
                 </HelpTooltip>
-                <span v-else class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <span v-else class="min-w-0 whitespace-normal [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
                 <button
                   v-if="row.type === 'apikey' || (row.platform === 'antigravity' && row.type === 'upstream')"
                   type="button"
@@ -493,7 +510,13 @@
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
-    <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+    <ScheduledTestsPanel
+      :show="showSchedulePanel"
+      :account-id="scheduleAcc?.id ?? null"
+      :model-options="scheduleModelOptions"
+      :group-options="accountGroupsForRow(scheduleAcc ?? {}).map(group => ({ value: group.id, label: group.name }))"
+      @close="closeSchedulePanel"
+    />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
@@ -531,7 +554,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, toRaw, useId, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -539,6 +562,7 @@ import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { useTableLoader } from '@/composables/useTableLoader'
+import { useFilterDisclosure } from '@/composables/useFilterDisclosure'
 import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
@@ -546,10 +570,12 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
+import type { Column } from '@/components/common/types'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
+import { isExcelBpsEligible } from '@/components/account/excelBpsConfig'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
@@ -585,6 +611,12 @@ import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupSc
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const columnWidthStorageKey = computed(() => {
+  const userId = authStore.user?.id
+  return userId == null ? undefined : `admin:accounts:column-widths:${userId}`
+})
+const filterPanelId = `account-filters-${useId()}`
+const { expanded, triggerRef, panelRef, toggleFilters } = useFilterDisclosure()
 
 const proxies = ref<AccountProxy[]>([])
 const groups = ref<AdminGroup[]>([])
@@ -602,6 +634,7 @@ type AccountBulkEditTarget =
       accountIds: number[]
       selectedPlatforms: AccountPlatform[]
       selectedTypes: AccountType[]
+      excelBpsEligible: boolean
     }
   | {
       mode: 'filtered'
@@ -618,6 +651,7 @@ type AccountBulkEditTarget =
       previewCount: number
       selectedPlatforms: AccountPlatform[]
       selectedTypes: AccountType[]
+      excelBpsEligible: boolean
     }
 const selPlatforms = computed<AccountPlatform[]>(() => {
   const platforms = new Set(
@@ -1022,30 +1056,24 @@ const formatSchedulerScoreGroup = (score: AccountSchedulerGroupScore): string =>
 }
 
 const loadSavedColumns = () => {
+  let keys = DEFAULT_HIDDEN_COLUMNS
+  let needsMigration = false
   try {
     const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
-    if (saved) {
-      const parsed = JSON.parse(saved) as string[]
-      parsed.forEach(key => {
-        hiddenColumns.add(key)
-      })
-      // Older saved column layouts may have scheduler_score visible; migrate them to the new safe default once.
-      if (localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY) !== HIDDEN_COLUMNS_CURRENT_VERSION) {
-        hiddenColumns.add('scheduler_score')
-        localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
-        localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+    if (saved !== null) {
+      const parsed: unknown = JSON.parse(saved)
+      if (Array.isArray(parsed) && parsed.every(key => typeof key === 'string')) {
+        keys = parsed
+        needsMigration = localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY) !== HIDDEN_COLUMNS_CURRENT_VERSION
       }
-    } else {
-      DEFAULT_HIDDEN_COLUMNS.forEach(key => {
-        hiddenColumns.add(key)
-      })
-      localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
     }
-  } catch (e) {
-    console.error('Failed to load saved columns:', e)
-    DEFAULT_HIDDEN_COLUMNS.forEach(key => {
-      hiddenColumns.add(key)
-    })
+  } catch {
+    // Use the default layout when storage is unavailable or corrupted.
+  }
+  keys.forEach(key => hiddenColumns.add(key))
+  if (needsMigration) {
+    hiddenColumns.add('scheduler_score')
+    saveColumnsToStorage()
   }
 }
 
@@ -1167,6 +1195,12 @@ const {
   }
 })
 
+const accountFilterKeys = ['search', 'platform', 'type', 'status', 'privacy_mode', 'group'] as const
+const activeFilterCount = computed(() => accountFilterKeys.filter(key => {
+  const value = params[key]
+  return typeof value === 'string' && value.trim().length > 0
+}).length)
+
 const {
   selectedSet,
   selectedIds: selIds,
@@ -1185,6 +1219,7 @@ const {
   rows: accounts,
   getId: (account) => account.id
 })
+const someVisibleSelected = computed(() => !allVisibleSelected.value && accounts.value.some(account => isSelected(account.id)))
 
 const selectingAllResults = ref(false)
 const selectedAllResultIDs = ref<Set<number> | null>(null)
@@ -1878,31 +1913,31 @@ function getAntigravityTierClass(row: any): string {
 
 // All available columns
 const allColumns = computed(() => {
-  const c = [
-    { key: 'select', label: '', sortable: false },
-    { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
-    { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
-    { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
-    { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
-    { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
-    { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
-    { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }
+  const c: Column[] = [
+    { key: 'select', label: '', width: 52, minWidth: 52, maxWidth: 52, resizable: false },
+    { key: 'name', label: t('admin.accounts.columns.name'), sortable: true, width: 220, minWidth: 128, maxWidth: 480 },
+    { key: 'id', label: t('admin.accounts.columns.id'), sortable: true, width: 88, minWidth: 64, maxWidth: 160 },
+    { key: 'platform_type', label: t('admin.accounts.columns.platformType'), width: 184, minWidth: 132, maxWidth: 320 },
+    { key: 'capacity', label: t('admin.accounts.columns.capacity'), width: 184, minWidth: 144, maxWidth: 360 },
+    { key: 'status', label: t('admin.accounts.columns.status'), sortable: true, width: 148, minWidth: 108, maxWidth: 300 },
+    { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true, width: 132, minWidth: 96, maxWidth: 220 },
+    { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), width: 192, minWidth: 144, maxWidth: 400 }
   ]
   if (!authStore.isSimpleMode) {
-    c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false })
+    c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), width: 200, minWidth: 128, maxWidth: 400 })
   }
-  c.push({ key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false })
+  c.push({ key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false, width: 256, minWidth: 184, maxWidth: 480 })
   c.push(
-    { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
-    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
-    { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
-    { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
-    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
-    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
-    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
-    { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
-    { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
-    { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false }
+    { key: 'proxy', label: t('admin.accounts.columns.proxy'), width: 216, minWidth: 144, maxWidth: 400 },
+    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true, width: 120, minWidth: 96, maxWidth: 200 },
+    { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), width: 184, minWidth: 144, maxWidth: 360 },
+    { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true, width: 144, minWidth: 96, maxWidth: 256 },
+    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true, width: 196, minWidth: 144, maxWidth: 360 },
+    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true, width: 144, minWidth: 112, maxWidth: 288 },
+    { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true, width: 184, minWidth: 144, maxWidth: 320 },
+    { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true, width: 184, minWidth: 144, maxWidth: 320 },
+    { key: 'notes', label: t('admin.accounts.columns.notes'), width: 224, minWidth: 128, maxWidth: 480 },
+    { key: 'actions', label: t('admin.accounts.columns.actions'), width: 164, minWidth: 152, maxWidth: 256 }
   )
   return c
 })
@@ -2190,9 +2225,11 @@ const collectSelectionMetadata = (rows: Account[]) => {
 }
 
 const openBulkEditSelected = () => {
+  const selected = accounts.value.filter(account => isSelected(account.id))
   bulkEditTarget.value = {
     mode: 'selected',
     accountIds: [...selIds.value],
+    excelBpsEligible: selected.length === selIds.value.length && selected.every(isExcelBpsEligible),
     selectedPlatforms: [...selPlatforms.value],
     selectedTypes: [...selTypes.value]
   }
@@ -2207,6 +2244,7 @@ const openBulkEditFiltered = async () => {
     mode: 'filtered',
     filters,
     previewCount: preview.total,
+    excelBpsEligible: preview.total > 0 && preview.items.length === preview.total && preview.items.every(isExcelBpsEligible),
     selectedPlatforms,
     selectedTypes
   }
@@ -2441,18 +2479,27 @@ const handleViewStats = async (a: AccountListItem) => {
   statsAcc.value = account
   showStats.value = true
 }
+let scheduleRequestId = 0
 const handleSchedule = async (a: Account) => {
+  const requestId = ++scheduleRequestId
   scheduleAcc.value = a
   scheduleModelOptions.value = []
   showSchedulePanel.value = true
   try {
     const models = await adminAPI.accounts.getAvailableModels(a.id)
+    if (requestId !== scheduleRequestId) return
     scheduleModelOptions.value = models.map((m: ClaudeModel) => ({ value: m.id, label: m.display_name || m.id }))
   } catch {
+    if (requestId !== scheduleRequestId) return
     scheduleModelOptions.value = []
   }
 }
-const closeSchedulePanel = () => { showSchedulePanel.value = false; scheduleAcc.value = null; scheduleModelOptions.value = [] }
+const closeSchedulePanel = () => {
+  scheduleRequestId++
+  showSchedulePanel.value = false
+  scheduleAcc.value = null
+  scheduleModelOptions.value = []
+}
 const handleReAuth = (a: Account) => { reAuthAcc.value = a; showReAuth.value = true }
 const duplicatingAccountIDs = new Set<number>()
 const handleDuplicateAccount = async (a: Account) => {

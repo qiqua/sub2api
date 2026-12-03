@@ -127,6 +127,8 @@
         </div>
       </div>
 
+      <ExcelBpsFields v-if="canEditExcelBps" v-model="excelBpsPatch" :groups="groups" bulk />
+
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
         v-if="allOpenAIOAuthOnly"
@@ -1571,6 +1573,8 @@ import type {
   OpenAIResponsesMode
 } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ExcelBpsFields from './ExcelBpsFields.vue'
+import type { ExcelBpsPatch } from './excelBpsConfig'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
@@ -1618,6 +1622,7 @@ interface Props {
     previewCount?: number
     selectedPlatforms?: AccountPlatform[]
     selectedTypes?: AccountType[]
+    excelBpsEligible?: boolean
   }
   proxies: ProxyConfig[]
   groups: AdminGroup[]
@@ -1672,6 +1677,9 @@ const allOpenAIOAuthOnly = computed(() => {
     targetSelectedTypes.value.every(t => t === 'oauth')
   )
 })
+const canEditExcelBps = computed(() => allOpenAIOAuthOnly.value && props.target?.excelBpsEligible === true)
+const excelBpsPatch = ref<ExcelBpsPatch>({})
+const applyExcelBpsPatch = computed(() => canEditExcelBps.value && Object.keys(excelBpsPatch.value).length > 0)
 
 const allOpenAIAPIKey = computed(() => {
   return (
@@ -2079,6 +2087,8 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     }
   }
 
+  if (applyExcelBpsPatch.value) Object.assign(ensureExtra(), excelBpsPatch.value)
+
   if (enableOpenAIPassthrough.value) {
     const extra = ensureExtra()
     extra.openai_passthrough = openaiPassthroughEnabled.value
@@ -2314,6 +2324,7 @@ const handleSubmit = async () => {
   }
 
   const hasAnyFieldEnabled =
+    applyExcelBpsPatch.value ||
     enableBaseUrl.value ||
     enableOpenAIPassthrough.value ||
     (enableOpenAIPassthroughModelFilter.value && allOpenAIPassthroughCapable.value) ||
@@ -2501,6 +2512,7 @@ watch(
 
       // Reset all values
       baseUrl.value = ''
+      excelBpsPatch.value = {}
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
       openaiFlattenNamespacesEnabled.value = false

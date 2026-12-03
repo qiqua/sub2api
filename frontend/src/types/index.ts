@@ -2,6 +2,8 @@
  * Core Type Definitions for Sub2API Frontend
  */
 
+import type { AccountQualityConfig } from './accountQuality'
+
 // ==================== Common Types ====================
 
 export interface SelectOption {
@@ -267,8 +269,8 @@ export interface PublicSettings {
   account_quota_notify_enabled: boolean
   balance_low_notify_threshold: number
   channel_monitor_enabled: boolean
-  /** Exclusive mode: v1 active probes or v2 passive aggregation. Default v2. */
-  channel_monitor_mode?: 'v1' | 'v2'
+  /** Defaults to V1 active probes. V2 and V3 use passive aggregation. */
+  channel_monitor_mode?: 'v1' | 'v2' | 'v3'
   channel_monitor_default_interval_seconds: number
   /** When true, user monitor hides RPM/TPM so scale cannot be reverse-estimated. */
   channel_monitor_hide_throughput?: boolean
@@ -766,6 +768,8 @@ export interface ApiKey {
   created_at: string
   updated_at: string
   current_concurrency: number
+  concurrency_limit: number // 0 disables the per-key limit.
+  waiting_count?: number // Omitted when queue statistics are unavailable.
   group?: Group
   rate_limit_5h: number
   rate_limit_1d: number
@@ -790,6 +794,7 @@ export interface CreateApiKeyRequest {
   ip_whitelist?: string[]
   ip_blacklist?: string[]
   quota?: number // Quota limit in USD (0 = unlimited)
+  concurrency_limit?: number
   expires_in_days?: number // Days until expiry (null = never expires)
   rate_limit_5h?: number
   rate_limit_1d?: number
@@ -805,6 +810,7 @@ export interface UpdateApiKeyRequest {
   ip_whitelist?: string[]
   ip_blacklist?: string[]
   quota?: number // Quota limit in USD (null = no change, 0 = unlimited)
+  concurrency_limit?: number // Omit to preserve the limit; send 0 to clear it.
   expires_at?: string | null // Expiration time (null = no change)
   reset_quota?: boolean // Reset quota_used to 0
   rate_limit_5h?: number
@@ -1790,6 +1796,9 @@ export interface AdminDataImportResult {
   proxy_reused: number
   proxy_failed: number
   account_created: number
+  account_reused?: number
+  account_paused?: number
+  paused_accounts?: { name: string; reason: string }[]
   account_failed: number
   errors?: AdminDataImportError[]
 }
@@ -2580,6 +2589,8 @@ export interface ScheduledTestPlan {
   enabled: boolean
   max_results: number
   auto_recover: boolean
+  quality?: AccountQualityConfig | null
+  quality_epoch?: number
   last_run_at: string | null
   next_run_at: string | null
   created_at: string
@@ -2605,6 +2616,7 @@ export interface CreateScheduledTestPlanRequest {
   enabled?: boolean
   max_results?: number
   auto_recover?: boolean
+  quality?: AccountQualityConfig | null
 }
 
 export interface UpdateScheduledTestPlanRequest {
@@ -2613,6 +2625,8 @@ export interface UpdateScheduledTestPlanRequest {
   enabled?: boolean
   max_results?: number
   auto_recover?: boolean
+  quality?: AccountQualityConfig | null
+  quality_epoch?: number
 }
 
 // Payment types

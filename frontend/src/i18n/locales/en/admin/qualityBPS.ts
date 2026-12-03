@@ -1,0 +1,15 @@
+export default {
+  triggers: 'When to enable BPS',
+  failures: 'Consecutive failed rounds (0–100)',
+  usage: 'Usage threshold (0–100%)',
+  triggerHelp: 'Set a threshold to 0 to disable it. Keep at least one threshold above 0. Usage is the higher of the current 5-hour and 7-day percentages.',
+  requireAll: 'Require both thresholds when both are enabled',
+  scope: 'BPS model scope',
+  allModels: 'Apply BPS to all models',
+  models: 'Model IDs',
+  modelHelp: 'Enter 1–50 exact IDs, separated by commas or new lines. Each ID can use up to 100 UTF-8 bytes. Spaces, control characters and wildcards are not allowed.',
+  recovery: 'BPS recovery',
+  restore: 'Restore previous settings automatically after native tests pass',
+  passes: 'Consecutive passed rounds before restoring (1–100)',
+  hold: 'Keep BPS enabled while usage remains at or above the threshold',
+}

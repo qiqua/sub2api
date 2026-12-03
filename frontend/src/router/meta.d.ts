@@ -61,6 +61,9 @@ declare module 'vue-router' {
      */
     requiresSubscription?: boolean
 
+    /** User monitor is opt-out. Admins can configure a disabled monitor. */
+    requiresChannelMonitor?: boolean
+
     /**
      * i18n key for the page title
      */

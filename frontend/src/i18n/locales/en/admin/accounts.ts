@@ -1,5 +1,18 @@
 export default {
     accounts: {
+      excelBps: {
+        autoMove: 'Change this account’s groups after an Excel 403', globalAutoMove: 'Allow accounts to change groups after an Excel 403',
+        moveTarget: 'Replace all current groups with this destination after an Excel 403', selectTarget: 'Select a destination', leaveAllGroups: 'Leave all groups', unavailable: 'Unavailable',
+        recoveryInterval: 'Minutes between recovery checks (1–10,080)',
+        title: 'Excel / BPS routing', enabled: 'Use Excel for selected models', allModels: 'Select every allowed model', models: 'Upstream model IDs, one per line', image: 'Allow image requests', search: 'Allow authorized search', autoSearch: 'Allow automatic web search', ignoreEncrypted: 'Allow omission of unsupported encrypted history', autoDisable: 'Turn off Excel after a permission denial (403)', recoveryProbe: 'Allow a recovery check (one short, paid generation per check)', group: 'Group to add after successful recovery', noGroup: 'Keep current groups', unchanged: 'Leave unchanged', replaceModels: 'Replace the selected model list', bulkHint: 'Only changed fields apply to these accounts.', scopeHint: 'Save the routing options, then authorize this account and workspace in the edit form. Other models continue on their native route.',
+        globalEnabled: 'Allow independent Excel authorization and routing', globalGroup: 'Allowed recovery group ID (0 keeps existing groups)', globalHint: 'Obtain an OpenAI-approved confidential client for Excel/BPS and register an HTTPS redirect you control. Configure OPENAI_EXCEL_OAUTH_CLIENT_ID, CLIENT_SECRET, REDIRECT_URI, AUDIENCE and BPS_SCOPE on the server (all names share the OPENAI_EXCEL_OAUTH_ prefix). Search also requires an approved SEARCH_SCOPE. An ordinary Codex login does not grant Excel access.', saveSettings: 'Save Excel settings', loadError: 'Could not load Excel settings.', saveError: 'Could not save the settings. Check the recovery group and retry.', saved: 'Excel settings saved.', retry: 'Reload settings', invalidGroup: 'Enter zero or a valid group ID.',
+        authorization: 'Independent Excel authorization', credential: 'Grant', routing: 'Routing', reason: 'Readiness', ready: 'Eligible for Excel routing', notReady: 'Native route', history: 'Authorization history', noHistory: 'No authorization actions recorded.', refresh: 'Refresh status', probe: 'Check recovery permission', revoke: 'Remove stored grant', consent: 'I am authorized to connect this account and workspace to the registered Excel client.', authorize: 'Prepare authorization link', openConsent: 'Continue to OpenAI consent', redirect: 'Paste the full URL from the registered redirect after consent', complete: 'Finish authorization', invalidCallback: 'Paste the redirect URL containing a single code and state.', working: 'Checking Excel authorization…', unknown: 'Unrecognized status', actionError: 'The action could not be completed. Reload status before retrying.',
+        ruleConsent: 'Quality plan #{plan} reached its threshold. Complete independent consent here. The next native quality check evaluates whether to switch routes.',
+        callbackPending: 'An administrator has prepared an authorization link. Complete the provider redirect before the link expires.',
+        states: { missing: 'No grant', ready: 'Stored', forbidden: 'Permission denied', rejected: 'Rejected', revoked: 'Removed' },
+        reasons: { ineligible: 'Unsupported account type or plan', global_disabled: 'Excel is disabled in gateway settings', account_disabled: 'Excel is disabled on this account', identity_missing: 'The primary account or workspace identifier is missing', identity_mismatch: 'The grant belongs to a different user or workspace', provider_unconfigured: 'Configure the approved OAuth client on the server', authorization_required: 'Complete the consent flow', reauthorize: 'Authorize this account again', permission_denied: 'The provider denied permission', no_models: 'Select at least one model', ready: 'Grant and route are available', refresh_due: 'The grant will refresh on use' },
+        events: { preparing: 'Authorization link prepared', authorized: 'Grant verified and stored', refreshed: 'Grant refreshed', rejected: 'Grant rejected', revoked: 'Stored grant removed', disabled_403: 'Excel disabled after permission denial', moved_403: 'Group assignments changed after permission denial', probe_claimed: 'Recovery check scheduled', recovered: 'Recovery check passed' },
+      },
       title: 'Account Management',
       description: 'Manage AI platform accounts and credentials',
       createAccount: 'Create Account',
@@ -771,6 +784,14 @@ export default {
         testModeDefault: 'Default request',
         testModeCompact: 'Compact probe',
         modelRestrictionDisabledByPassthrough: 'Automatic passthrough ignores model restrictions by default. Enable "Filter passthrough accounts by model" to use them for account selection only.',
+      },
+      pelican: {
+        testMode: 'Pelican quality test',
+        defaultMode: 'Connection test',
+        promptLabel: 'Pelican test prompt',
+        promptPlaceholder: 'Ask the model to return an HTML or SVG result.',
+        promptDefault: 'Create a standalone HTML document with inline SVG showing a pelican riding a bicycle in a looping 2D animation. Output HTML only.',
+        promptHint: 'The result must contain HTML or SVG. Connectivity alone is not a quality pass.'
       },
       grok: {
         baseUrlHint: 'Grok OAuth accounts forward to the official xAI API base URL.',

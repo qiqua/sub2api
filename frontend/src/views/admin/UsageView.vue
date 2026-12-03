@@ -83,7 +83,7 @@
           </button>
         </div>
 
-        <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+        <UsageFilters v-model="filters" ref="usageFiltersRef" collapsible flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
           <template #after-reset>
             <div v-if="activeTab !== 'ranking'" class="relative" ref="columnDropdownRef">
               <button
@@ -128,6 +128,8 @@
             :data="usageLogs"
             :loading="loading"
             :columns="visibleColumns"
+            resizable-columns
+            :column-width-storage-key="columnWidthStorageKey"
             :server-side-sort="true"
             :default-sort-key="'created_at'"
             :default-sort-order="'desc'"
@@ -189,6 +191,7 @@ import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import { useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
+import { useAuthStore } from '@/stores/auth'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
@@ -209,6 +212,11 @@ import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat,
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+const columnWidthStorageKey = computed(() => {
+  const userId = authStore.user?.id
+  return userId == null ? undefined : `admin:usage:column-widths:${userId}`
+})
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
@@ -638,23 +646,23 @@ const HIDDEN_COLUMNS_PREV_VERSION = 'request-id-hidden-by-default'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'upstream-request-id-hidden-by-default'
 
 const allColumns = computed(() => [
-  { key: 'user', label: t('admin.usage.user'), sortable: false },
-  { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
-  { key: 'account', label: t('admin.usage.account'), sortable: false },
-  { key: 'model', label: t('usage.model'), sortable: true },
-  { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
-  { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
-  { key: 'group', label: t('admin.usage.group'), sortable: false },
-  { key: 'stream', label: t('usage.type'), sortable: false },
-  { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
-  { key: 'tokens', label: t('usage.tokens'), sortable: false },
-  { key: 'cost', label: t('usage.cost'), sortable: false },
-  { key: 'latency', label: t('usage.latency'), sortable: false },
-  { key: 'created_at', label: t('usage.time'), sortable: true },
-  { key: 'request_id', label: t('admin.usage.requestId'), sortable: false },
-  { key: 'upstream_request_id', label: t('admin.usage.upstreamRequestId'), sortable: false },
-  { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
-  { key: 'ip_address', label: t('admin.usage.ipAddress'), sortable: false }
+  { key: 'user', label: t('admin.usage.user'), width: 224, minWidth: 144, maxWidth: 544, sortable: false },
+  { key: 'api_key', label: t('usage.apiKeyFilter'), width: 168, minWidth: 104, maxWidth: 384, sortable: false },
+  { key: 'account', label: t('admin.usage.account'), width: 208, minWidth: 128, maxWidth: 512, sortable: false },
+  { key: 'model', label: t('usage.model'), width: 240, minWidth: 152, maxWidth: 640, sortable: true },
+  { key: 'reasoning_effort', label: t('usage.reasoningEffort'), width: 144, minWidth: 112, maxWidth: 256, sortable: false },
+  { key: 'endpoint', label: t('usage.endpoint'), width: 256, minWidth: 160, maxWidth: 640, sortable: false },
+  { key: 'group', label: t('admin.usage.group'), width: 144, minWidth: 96, maxWidth: 352, sortable: false },
+  { key: 'stream', label: t('usage.type'), width: 128, minWidth: 96, maxWidth: 240, sortable: false },
+  { key: 'billing_mode', label: t('admin.usage.billingMode'), width: 136, minWidth: 96, maxWidth: 240, sortable: false },
+  { key: 'tokens', label: t('usage.tokens'), width: 224, minWidth: 176, maxWidth: 416, sortable: false },
+  { key: 'cost', label: t('usage.cost'), width: 184, minWidth: 136, maxWidth: 352, sortable: false },
+  { key: 'latency', label: t('usage.latency'), width: 176, minWidth: 136, maxWidth: 352, sortable: false },
+  { key: 'created_at', label: t('usage.time'), width: 192, minWidth: 144, maxWidth: 320, sortable: true },
+  { key: 'request_id', label: t('admin.usage.requestId'), width: 216, minWidth: 128, maxWidth: 512, sortable: false },
+  { key: 'upstream_request_id', label: t('admin.usage.upstreamRequestId'), width: 216, minWidth: 128, maxWidth: 512, sortable: false },
+  { key: 'user_agent', label: t('usage.userAgent'), width: 272, minWidth: 144, maxWidth: 640, sortable: false },
+  { key: 'ip_address', label: t('admin.usage.ipAddress'), width: 192, minWidth: 120, maxWidth: 384, sortable: false }
 ])
 
 const hiddenColumns = reactive<Set<string>>(new Set())

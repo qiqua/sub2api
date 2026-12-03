@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import type { AccountQualityRun, AccountQualityAction, AccountQualityHold } from '@/types/accountQuality'
 import type {
   ScheduledTestPlan,
   ScheduledTestResult,
@@ -74,12 +75,41 @@ export async function listResults(planId: number, limit?: number): Promise<Sched
   return data ?? []
 }
 
+export async function runQualityNow(id: number): Promise<AccountQualityRun> {
+  const { data } = await apiClient.post<AccountQualityRun>(`/admin/scheduled-test-plans/${id}/quality-run`, undefined, { timeout: 120_000 })
+  return data
+}
+
+export async function listQualityRuns(id: number, limit = 20): Promise<AccountQualityRun[]> {
+  const { data } = await apiClient.get<AccountQualityRun[]>(`/admin/scheduled-test-plans/${id}/quality-runs`, { params: { limit } })
+  return data ?? []
+}
+
+export async function listQualityActions(id: number, limit = 20): Promise<AccountQualityAction[]> {
+  const { data } = await apiClient.get<AccountQualityAction[]>(`/admin/scheduled-test-plans/${id}/quality-actions`, { params: { limit } })
+  return data ?? []
+}
+
+export async function listQualityHolds(id: number): Promise<AccountQualityHold[]> {
+  const { data } = await apiClient.get<AccountQualityHold[]>(`/admin/scheduled-test-plans/${id}/quality-holds`)
+  return data ?? []
+}
+
+export async function releaseQuality(id: number): Promise<void> {
+  await apiClient.post(`/admin/scheduled-test-plans/${id}/quality-release`)
+}
+
 export const scheduledTestsAPI = {
   listByAccount,
   create,
   update,
   delete: deletePlan,
-  listResults
+  listResults,
+  runQualityNow,
+  listQualityRuns,
+  listQualityActions,
+  listQualityHolds,
+  releaseQuality
 }
 
 export default scheduledTestsAPI

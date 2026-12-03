@@ -52,9 +52,11 @@ const formatLocalDate = (date: Date): string => {
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     usage: {
+      searchUsers: vi.fn().mockResolvedValue([]),
       list,
       getStats,
     },
+    groups: { list: vi.fn().mockResolvedValue({ items: [] }) },
     dashboard: {
       getSnapshotV2,
       getModelStats,
@@ -86,6 +88,8 @@ vi.mock('xlsx', () => ({
 vi.mock('@/api/admin/ops', () => ({
   listErrorLogs,
 }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 17 } }) }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -198,6 +202,43 @@ describe('admin UsageView route filters', () => {
   afterEach(() => {
     Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
     vi.useRealTimers()
+  })
+
+  it('keeps page two and its request filters while collapsing and resizing the actual usage table', async () => {
+    routeQuery.user_id = '42'
+    getById.mockResolvedValue({ id: 42, email: 'alice@example.test' })
+    list.mockResolvedValue({ items: [], total: 70, pages: 4 })
+    const wrapper = mount(UsageView, {
+      attachTo: document.body,
+      global: { stubs: {
+        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageExportProgress: true, UsageCleanupDialog: true,
+        UserBalanceHistoryModal: true, OpsErrorLogTable: true, OpsErrorDetailModal: true, UserTokenRanking: true,
+        Pagination: { props: ['page'], emits: ['update:page'], template: `<button data-test="next-page" @click="$emit('update:page', page + 1)">{{ page }}</button>` },
+        DateRangePicker: true, Icon: true, TokenUsageTrend: true, ModelDistributionChart: true,
+        GroupDistributionChart: true, EndpointDistributionChart: true
+      } }
+    })
+    try {
+      vi.advanceTimersByTime(120)
+      await flushPromises()
+      await wrapper.get('[data-test="next-page"]').trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, user_id: 42 }), expect.anything())
+      const requests = list.mock.calls.length
+      const handle = wrapper.get('[role="separator"]')
+      const width = Number(handle.attributes('aria-valuenow'))
+      await handle.trigger('keydown', { key: 'ArrowRight' })
+      expect(handle.attributes('aria-valuenow')).toBe(String(width + 8))
+      expect(localStorage.setItem).toHaveBeenCalledWith('admin:usage:column-widths:17', expect.any(String))
+      const toggle = wrapper.get('button[aria-controls][aria-expanded]')
+      await toggle.trigger('click')
+      await toggle.trigger('click')
+      expect(wrapper.get<HTMLInputElement>('input[placeholder="admin.usage.searchUserPlaceholder"]').element.value).toBe('alice@example.test')
+      expect(wrapper.get('[data-test="next-page"]').text()).toBe('2')
+      expect(list).toHaveBeenCalledTimes(requests)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('shows the routed user while applying user_id to usage requests', async () => {

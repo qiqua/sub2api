@@ -1,0 +1,15 @@
+export default {
+  triggers: '启用 BPS 的条件',
+  failures: '连续失败轮数（0–100）',
+  usage: '用量阈值（0–100%）',
+  triggerHelp: '设为 0 可停用该条件，至少一个阈值须大于 0。用量取当前 5 小时和 7 天窗口中较高的使用百分比。',
+  requireAll: '两个条件均启用时，要求同时满足',
+  scope: 'BPS 模型范围',
+  allModels: '对全部模型启用 BPS',
+  models: '模型 ID',
+  modelHelp: '输入 1 至 50 个完整模型 ID，以英文逗号或换行分隔。每个 ID 最多 100 个 UTF-8 字节，不含空白、控制字符或通配符。',
+  recovery: 'BPS 恢复',
+  restore: '原生路径测试通过后自动恢复原设置',
+  passes: '恢复前所需连续通过轮数（1–100）',
+  hold: '用量仍达到或超过阈值时保持 BPS 开启',
+}

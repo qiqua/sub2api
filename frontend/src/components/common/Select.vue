@@ -46,7 +46,7 @@
     </button>
 
     <!-- Teleport dropdown to body to escape stacking context -->
-    <Teleport to="body">
+    <Teleport v-if="!closedWithPanel" to="body">
       <Transition name="select-dropdown">
         <div
           v-if="isOpen"
@@ -124,6 +124,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useFilterPopover } from '@/composables/useFilterDisclosure'
 import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
@@ -194,6 +195,12 @@ const dropdownPosition = ref<'bottom' | 'top'>('bottom')
 const triggerRect = ref<DOMRect | null>(null)
 const dropdownViewportPadding = 8
 const dropdownMinimumWidth = 200
+
+const closedWithPanel = ref(false)
+useFilterPopover(containerRef, () => {
+  closedWithPanel.value = true
+  isOpen.value = false
+})
 
 // i18n placeholders
 const placeholderText = computed(() => props.placeholder ?? t('common.selectOption'))
@@ -381,6 +388,7 @@ watch(() => props.disabled, (disabled) => {
 
 watch(isOpen, (open) => {
   if (open) {
+    closedWithPanel.value = false
     calculateDropdownPosition()
     // Reset focused index to current selection or first item
     if (filteredOptions.value.length === 0) {
@@ -402,7 +410,7 @@ watch(isOpen, (open) => {
     window.addEventListener('scroll', updateTriggerRect, { capture: true, passive: true })
     window.addEventListener('resize', calculateDropdownPosition)
   } else {
-    searchQuery.value = ''
+    if (!closedWithPanel.value) searchQuery.value = ''
     focusedIndex.value = -1
     // 关闭时取消仍在排队的远程搜索（避免关闭后尾随 emit 一次 search(''))。
     if (remoteSearchTimer) {

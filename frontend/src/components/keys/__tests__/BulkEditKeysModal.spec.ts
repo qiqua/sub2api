@@ -68,6 +68,32 @@ describe('BulkEditKeysModal', () => {
     expect(bulkUpdate).toHaveBeenCalledWith([1, 2], { rate_limit_1d: 0 })
   })
 
+  it.each(['0', '7', '2147483647'])('applies an explicit per-key concurrency limit of %s', async (value) => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-test="enable-concurrency_limit"]').setValue(true)
+    await wrapper.get('#bulk-key-concurrency-limit').setValue(value)
+    await wrapper.get('form').trigger('submit')
+    expect(bulkUpdate).toHaveBeenCalledWith([1, 2], { concurrency_limit: Number(value) })
+  })
+
+  it.each(['', '-1', '0.5', '1.00000000000000001', '2147483648', 'null'])('rejects selected concurrency limit %j', async (value) => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-test="enable-concurrency_limit"]').setValue(true)
+    const input = wrapper.get('#bulk-key-concurrency-limit')
+    expect(input.attributes('aria-invalid')).toBe('false')
+    await input.setValue(value)
+    await input.trigger('blur')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('keys.invalidConcurrencyLimit')
+    await wrapper.get('form').trigger('submit')
+    expect(bulkUpdate).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="enable-concurrency_limit"]').setValue(false)
+    await wrapper.get('[data-test="enable-status"]').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    expect(bulkUpdate).toHaveBeenCalledWith([1, 2], { status: 'active' })
+  })
+
   it.each(['', '-1', 'not-a-number'])('rejects an invalid selected quota: %s', async (value) => {
     const wrapper = mountModal()
     await wrapper.get('[data-test="enable-quota"]').setValue(true)

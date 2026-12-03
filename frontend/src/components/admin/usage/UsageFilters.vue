@@ -1,9 +1,37 @@
 <template>
   <div :class="flat ? 'p-4 sm:p-6' : 'card p-6'">
-    <!-- Toolbar: left filters (multi-line) + right actions -->
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <!-- Left: filters (allowed to wrap to multiple rows) -->
-      <div class="flex flex-1 flex-wrap items-end gap-4">
+    <div v-if="collapsible || showActions" class="flex flex-wrap items-center justify-between gap-3" :class="{ 'mb-4': expanded }">
+      <button
+        v-if="collapsible"
+        ref="triggerRef"
+        type="button"
+        class="btn btn-secondary"
+        :aria-expanded="expanded"
+        :aria-controls="panelId"
+        @click="toggleFilters"
+      >
+        {{ t(expanded ? 'common.hideFilters' : 'common.showFilters') }}
+        <span class="ml-1 text-xs">{{ t('common.activeFilterCount', { count: activeFilterCount }) }}</span>
+      </button>
+      <div v-if="showActions" class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+        <button type="button" @click="$emit('refresh')" class="btn btn-secondary">
+          {{ t('common.refresh') }}
+        </button>
+        <button type="button" @click="$emit('reset')" class="btn btn-secondary">
+          {{ t('common.reset') }}
+        </button>
+        <slot name="after-reset" />
+        <template v-if="mode === 'usage'">
+          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
+            {{ t('admin.usage.cleanup.button') }}
+          </button>
+          <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
+            {{ t('usage.exportExcel') }}
+          </button>
+        </template>
+      </div>
+    </div>
+    <div v-show="expanded" :id="panelId" ref="panelRef" class="flex min-w-0 flex-wrap items-end gap-4">
         <!-- User Search -->
         <div ref="userSearchRef" class="usage-filter-dropdown relative w-full sm:w-auto sm:min-w-[240px]">
           <label class="input-label">{{ t('admin.usage.userFilter') }}</label>
@@ -33,7 +61,7 @@
               :key="u.id"
               type="button"
               @click="selectUser(u)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="min-h-11 w-full px-4 py-2 text-left [overflow-wrap:anywhere] hover:bg-gray-100 dark:hover:bg-dark-700"
             >
               <span>{{ u.email }}<span v-if="u.deleted" class="ml-1 text-xs text-gray-400">（{{ t('admin.usage.userDeletedBadge') }}）</span></span>
               <span class="ml-2 text-xs text-gray-400">#{{ u.id }}</span>
@@ -70,9 +98,9 @@
               :key="k.id"
               type="button"
               @click="selectApiKey(k)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="min-h-11 w-full px-4 py-2 text-left [overflow-wrap:anywhere] hover:bg-gray-100 dark:hover:bg-dark-700"
             >
-              <span class="truncate">{{ k.name || `#${k.id}` }}</span>
+              <span>{{ k.name || `#${k.id}` }}</span>
               <span class="ml-2 text-xs text-gray-400">#{{ k.id }}</span>
             </button>
           </div>
@@ -113,9 +141,9 @@
               :key="a.id"
               type="button"
               @click="selectAccount(a)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
+              class="min-h-11 w-full px-4 py-2 text-left [overflow-wrap:anywhere] hover:bg-gray-100 dark:hover:bg-dark-700"
             >
-              <span class="truncate">{{ a.name }}</span>
+              <span>{{ a.name }}</span>
               <span class="ml-2 text-xs text-gray-400">#{{ a.id }}</span>
             </button>
           </div>
@@ -174,37 +202,18 @@
           <Select v-model="filters.group_id" :options="groupOptions" searchable @change="emitChange" />
         </div>
 
-      </div>
-
-      <!-- Right: actions -->
-      <div v-if="showActions" class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-        <button type="button" @click="$emit('refresh')" class="btn btn-secondary">
-          {{ t('common.refresh') }}
-        </button>
-        <button type="button" @click="$emit('reset')" class="btn btn-secondary">
-          {{ t('common.reset') }}
-        </button>
-        <slot name="after-reset" />
-        <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
-            {{ t('admin.usage.cleanup.button') }}
-          </button>
-          <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
-            {{ t('usage.exportExcel') }}
-          </button>
-        </template>
-      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, toRef, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, toRef, useId, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 import type { SimpleApiKey, SimpleUser } from '@/api/admin/usage'
+import { useFilterDisclosure } from '@/composables/useFilterDisclosure'
 
 type ModelValue = Record<string, any>
 
@@ -215,6 +224,7 @@ interface Props {
   endDate: string
   showActions?: boolean
   modelOptions?: string[]
+  collapsible?: boolean
   /**
    * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
    * ranking 模式:同 usage 但隐藏计费模式筛选与清理/导出按钮(用户排行 tab 用)
@@ -247,6 +257,25 @@ const accountSearchRef = ref<HTMLElement | null>(null)
 
 const userKeyword = ref('')
 const userResults = ref<SimpleUser[]>([])
+const panelId = `usage-filters-${useId()}`
+const { expanded, triggerRef, panelRef, toggleFilters } = useFilterDisclosure(() => {
+  showUserDropdown.value = false
+  showApiKeyDropdown.value = false
+  showAccountDropdown.value = false
+})
+
+const hasText = (value: unknown) => typeof value === 'string' && value.trim().length > 0
+const activeFilterCount = computed(() => {
+  const f = filters.value
+  const active = [f.user_id > 0, f.api_key_id > 0, f.account_id > 0, f.group_id > 0, hasText(f.model)]
+  if (props.mode === 'errors') {
+    active.push(hasText(f.error_phase), hasText(f.error_category), f.status_code > 0)
+  } else {
+    active.push(hasText(f.request_type), f.native_compaction_v2 === true, f.billing_type === 0 || f.billing_type === 1)
+    if (props.mode === 'usage') active.push(hasText(f.billing_mode), typeof f.upstream_model_mismatch === 'boolean')
+  }
+  return active.filter(Boolean).length
+})
 const showUserDropdown = ref(false)
 let userSearchTimeout: ReturnType<typeof setTimeout> | null = null
 let userSearchSequence = 0

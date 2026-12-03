@@ -19,6 +19,8 @@
     <div class="overflow-auto">
       <DataTable
         :columns="columns"
+        :resizable-columns="resizableColumns"
+        :column-width-storage-key="columnWidthStorageKey"
         :data="data"
         :loading="loading"
         :server-side-sort="serverSideSort"
@@ -604,6 +606,8 @@ interface Props {
   data: AdminUsageLog[]
   loading?: boolean
   columns: Column[]
+  resizableColumns?: boolean
+  columnWidthStorageKey?: string
   serverSideSort?: boolean
   defaultSortKey?: string
   defaultSortOrder?: 'asc' | 'desc'

@@ -48,6 +48,19 @@
           />
         </div>
 
+        <div class="space-y-2">
+          <label class="flex items-center gap-2 text-sm font-medium">
+            <input v-model="enabled.concurrency_limit" type="checkbox" class="checkbox" data-test="enable-concurrency_limit" />
+            <span id="bulk-key-concurrency-label">{{ t('keys.concurrencyLimit') }}</span>
+          </label>
+          <KeyConcurrencyLimitInput
+            v-if="enabled.concurrency_limit"
+            id="bulk-key-concurrency-limit"
+            v-model="concurrencyLimit"
+            labelled-by="bulk-key-concurrency-label"
+          />
+        </div>
+
         <div v-for="field in limitFields" :key="field.key" class="space-y-2">
           <label class="flex items-center gap-2 text-sm font-medium">
             <input
@@ -156,11 +169,13 @@ import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
+import KeyConcurrencyLimitInput from './KeyConcurrencyLimitInput.vue'
+import { parseKeyConcurrencyLimit } from '@/utils/keyConcurrencyLimit'
 
 type SelectedKey = Pick<ApiKey, 'id' | 'name'>
 type LimitField = 'quota' | 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d'
 type IPField = 'ip_whitelist' | 'ip_blacklist'
-type EditableField = LimitField | IPField | 'group_id' | 'status' | 'expires_at'
+type EditableField = LimitField | IPField | 'concurrency_limit' | 'group_id' | 'status' | 'expires_at'
 
 const props = defineProps<{
   show: boolean
@@ -181,6 +196,7 @@ const enabled = reactive<Record<EditableField, boolean>>({
   group_id: false,
   status: false,
   quota: false,
+  concurrency_limit: false,
   rate_limit_5h: false,
   rate_limit_1d: false,
   rate_limit_7d: false,
@@ -190,6 +206,7 @@ const enabled = reactive<Record<EditableField, boolean>>({
 })
 const groupId = ref<number | null>(null)
 const status = ref<'active' | 'inactive'>('active')
+const concurrencyLimit = ref('')
 const limits = reactive<Record<LimitField, string | number>>({
   quota: '', rate_limit_5h: '', rate_limit_1d: '', rate_limit_7d: ''
 })
@@ -238,6 +255,7 @@ watch(() => props.show, (show) => {
   pendingKeys.value = props.selectedKeys.map(({ id, name }) => ({ id, name }))
   failures.value = []
   for (const field of Object.keys(enabled) as EditableField[]) enabled[field] = false
+  concurrencyLimit.value = ''
   for (const { key } of limitFields) limits[key] = ''
   for (const { key } of ipFields) ipLists[key] = ''
   groupId.value = null
@@ -258,6 +276,11 @@ const errorMessage = (error: unknown): string => {
 const submit = async () => {
   if (!canSubmit.value) return
   const updates: UpdateApiKeyRequest = {}
+  if (enabled.concurrency_limit) {
+    const value = parseKeyConcurrencyLimit(concurrencyLimit.value)
+    if (value === undefined) return
+    updates.concurrency_limit = value
+  }
   if (enabled.group_id) updates.group_id = groupId.value
   if (enabled.status) updates.status = status.value
   for (const { key } of limitFields) {

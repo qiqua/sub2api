@@ -1,0 +1,38 @@
+import rule from './qualityPlan'
+
+export default {
+  rule,
+  title: '质量历史', owner: '计划 #{plan} · 账号 #{account}', savedRule: '已保存的质量规则',
+  holds: '本计划持有的限制', noHolds: '本计划当前没有生效的限制。',
+  runs: '最近测验', noRuns: '本计划暂无质量测验记录。',
+  actions: '最近动作', noActions: '本计划暂无质量动作记录。',
+  run: '立即运行测验', release: '解除计划限制', refresh: '刷新历史', cancel: '取消',
+  confirmRun: '运行质量测验？', confirmRelease: '解除本计划的限制？',
+  runCost: '在账号 #{account} 上对 {model} 运行 {quiz}？每道题都会发送上游请求，可能产生费用。结果将计入本计划的动作阈值。',
+  releaseEffect: '解除计划 #{plan} 在账号 #{account} 上持有的限制？解除前仍在运行的测验结果不能再影响路由。其他计划的限制仍然有效。请在动作记录中查看是否有恢复冲突。',
+  resetBps: '重置 BPS 规则', resetBpsEffect: '清除计划 #{plan} 的计数和待授权请求？系统只还原仍归该计划管理的路由字段，并保留人工修改及独立授权。',
+  disabled: '请先启用本质量计划，再运行测验。',
+  loading: '正在加载质量历史…', running: '正在运行质量测验…', releasing: '正在解除本计划的限制…',
+  ran: '测验已完成。', released: '解除请求已完成。请核对下方的限制和动作记录。',
+  loadError: '无法加载质量历史。请刷新重试。', runError: '无法确认测验结果。请先查看最新运行记录，再发起测验。',
+  releaseError: '无法确认是否已解除限制。请核对最新限制和动作记录。',
+  busyError: '本计划已有测验正在运行。请刷新查看结果。', conflictError: '计划、账号或测验状态已变更。请核对当前设置和历史记录后重试。',
+  requested: '请求模型', resolved: '实际模型', path: '探测路径', started: '开始时间', finished: '完成时间',
+  source: '来源', manual: '手动', scheduled: '定时', earlier: '来自较早的计划版本',
+  planEpoch: '计划版本', accountEpoch: '账号版本', runId: '测验', actionId: '动作',
+  actor: '执行者', system: '自动执行', scope: '范围', target: '目标', reason: '原因', fields: '冲突字段',
+  yes: '是', no: '否', missing: '无记录', pending: '进行中', noQuestions: '暂无题目证据。',
+  question: '题目 {id}', prompt: '题目内容', output: '输出记录', parsed: '解析答案', http: 'HTTP 状态码', truncated: '输出已截断',
+  terminal: '完成状态',
+  endings: {
+    lease_expired: '测验租约已过期，迟到结果无法生效。', configuration_changed: '配置已变更，结果已过期。',
+    manual_release: '已手动解除限制，结果已过期。', scheduling_stopped: '测验完成前调度已停止。',
+  },
+  verdicts: { pass: '通过', fail: '失败', unknown: '无法判定', running: '进行中' },
+  operations: { apply: '动作已执行', restore: '已恢复', observe: '观察记录', manual_release: '手动解除', restore_conflict: '恢复冲突', blocked: '动作受阻', request_consent: '等待 Excel 授权' },
+  reasons: {
+    account_epoch_changed: '账号配置或分组归属已变更。请核对当前设置，再决定是否解除本计划的限制。',
+    plan_epoch_changed: '计划配置已变更。请核对当前规则，再决定是否解除限制。',
+    grant_required: '请在账号编辑页完成 Excel 独立授权。', grant_expired: '请在账号编辑页更新 Excel 授权。', grant_revoked: '管理员已移除 Excel 授权。',
+  },
+}

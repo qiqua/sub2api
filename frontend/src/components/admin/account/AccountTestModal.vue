@@ -80,6 +80,16 @@
           :disabled="status === 'connecting'"
         />
       </div>
+      <div v-if="supportsPelicanTest" class="space-y-1.5">
+        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+          {{ t('admin.accounts.pelican.testMode') }}
+        </label>
+        <Select
+          v-model="pelicanTestMode"
+          :options="pelicanTestModeOptions"
+          :disabled="status === 'connecting'"
+        />
+      </div>
 
       <div v-if="supportsPromptInput" class="space-y-1.5">
         <TextArea
@@ -414,6 +424,11 @@ const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
 const previewImageUrl = ref('')
 const testMode = ref<'default' | 'compact'>('default')
+const openAITestModeOptions = computed(() => [
+  { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
+  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+])
+const pelicanTestMode = ref<'default' | 'pelican'>('default')
 const grokTestMode = ref<'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'>('text')
 const uploadImageDataURL = ref('')
 const uploadImagePreview = ref('')
@@ -424,9 +439,10 @@ const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
-const openAITestModeOptions = computed(() => [
-  { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+const supportsPelicanTest = computed(() => props.account?.platform === 'anthropic' && (props.account.type === 'oauth' || props.account.type === 'apikey'))
+const pelicanTestModeOptions = computed(() => [
+  { value: 'default', label: t('admin.accounts.pelican.defaultMode') },
+  { value: 'pelican', label: t('admin.accounts.pelican.testMode') }
 ])
 const grokTestModeOptions = computed(() => [
   { value: 'text', label: t('admin.accounts.grok.testModeText') },
@@ -497,15 +513,16 @@ const modelOptionsForMode = computed(() => {
 })
 
 const supportsPromptInput = computed(() => {
-  if (!isGrokAccount.value) {
-    return supportsImageTest.value
-  }
-  return (
-    grokTestMode.value === 'image' ||
-    grokTestMode.value === 'video' ||
-    grokTestMode.value === 'search' ||
-    grokTestMode.value === 'tts'
-  )
+	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') return true
+	if (!isGrokAccount.value) {
+		return supportsImageTest.value
+	}
+	return (
+		grokTestMode.value === 'image' ||
+		grokTestMode.value === 'video' ||
+		grokTestMode.value === 'search' ||
+		grokTestMode.value === 'tts'
+	)
 })
 
 const supportsImageUpload = computed(
@@ -597,57 +614,66 @@ const clearMediaUploads = () => {
 }
 
 const promptInputLabel = computed(() => {
-  if (supportsGrokVideoTest.value || grokTestMode.value === 'video') {
-    return t('admin.accounts.videoPromptLabel')
-  }
-  if (supportsImageTest.value || grokTestMode.value === 'image') {
-    return t('admin.accounts.imagePromptLabel')
-  }
-  if (grokTestMode.value === 'search') {
-    return t('admin.accounts.grok.searchQueryLabel')
-  }
-  if (grokTestMode.value === 'tts') {
-    return t('admin.accounts.grok.ttsTextLabel')
-  }
-  return t('admin.accounts.imagePromptLabel')
+	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+		return t('admin.accounts.pelican.promptLabel')
+	}
+	if (supportsGrokVideoTest.value || grokTestMode.value === 'video') {
+		return t('admin.accounts.videoPromptLabel')
+	}
+	if (supportsImageTest.value || grokTestMode.value === 'image') {
+		return t('admin.accounts.imagePromptLabel')
+	}
+	if (grokTestMode.value === 'search') {
+		return t('admin.accounts.grok.searchQueryLabel')
+	}
+	if (grokTestMode.value === 'tts') {
+		return t('admin.accounts.grok.ttsTextLabel')
+	}
+	return t('admin.accounts.imagePromptLabel')
 })
 
 const promptInputPlaceholder = computed(() => {
-  if (grokTestMode.value === 'video') {
-    return t('admin.accounts.videoPromptPlaceholder')
-  }
-  if (grokTestMode.value === 'image' || supportsImageTest.value) {
-    return t('admin.accounts.imagePromptPlaceholder')
-  }
-  if (grokTestMode.value === 'search') {
-    return t('admin.accounts.grok.searchQueryPlaceholder')
-  }
-  if (grokTestMode.value === 'tts') {
-    return t('admin.accounts.grok.ttsTextPlaceholder')
-  }
-  return ''
+	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+		return t('admin.accounts.pelican.promptPlaceholder')
+	}
+	if (grokTestMode.value === 'video') {
+		return t('admin.accounts.videoPromptPlaceholder')
+	}
+	if (grokTestMode.value === 'image' || supportsImageTest.value) {
+		return t('admin.accounts.imagePromptPlaceholder')
+	}
+	if (grokTestMode.value === 'search') {
+		return t('admin.accounts.grok.searchQueryPlaceholder')
+	}
+	if (grokTestMode.value === 'tts') {
+		return t('admin.accounts.grok.ttsTextPlaceholder')
+	}
+	return ''
 })
 
 const promptInputHint = computed(() => {
-  if (grokTestMode.value === 'video') {
-    return t('admin.accounts.videoTestHint')
-  }
-  if (grokTestMode.value === 'image' || supportsImageTest.value) {
-    return t('admin.accounts.imageTestHint')
-  }
-  if (grokTestMode.value === 'search') {
-    return t('admin.accounts.grok.searchTestHint')
-  }
-  if (grokTestMode.value === 'tts') {
-    return t('admin.accounts.grok.ttsTestHint')
-  }
-  if (grokTestMode.value === 'stt') {
-    return t('admin.accounts.grok.sttTestHint')
-  }
-  if (grokTestMode.value === 'realtime') {
-    return t('admin.accounts.grok.realtimeTestHint')
-  }
-  return ''
+	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+		return t('admin.accounts.pelican.promptHint')
+	}
+	if (grokTestMode.value === 'video') {
+		return t('admin.accounts.videoTestHint')
+	}
+	if (grokTestMode.value === 'image' || supportsImageTest.value) {
+		return t('admin.accounts.imageTestHint')
+	}
+	if (grokTestMode.value === 'search') {
+		return t('admin.accounts.grok.searchTestHint')
+	}
+	if (grokTestMode.value === 'tts') {
+		return t('admin.accounts.grok.ttsTestHint')
+	}
+	if (grokTestMode.value === 'stt') {
+		return t('admin.accounts.grok.sttTestHint')
+	}
+	if (grokTestMode.value === 'realtime') {
+		return t('admin.accounts.grok.realtimeTestHint')
+	}
+	return ''
 })
 
 const testModeSummary = computed(() => {
@@ -669,6 +695,7 @@ const testModeSummary = computed(() => {
         return t('admin.accounts.grok.textTestMode')
     }
   }
+  if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') return t('admin.accounts.pelican.testMode')
   if (supportsImageTest.value) return t('admin.accounts.imageTestMode')
   return t('admin.accounts.testPrompt')
 })
@@ -702,17 +729,19 @@ const sortTestModels = (models: ClaudeModel[]) => {
 
 // Load available models when modal opens
 const applyDefaultPromptForMode = () => {
-  if (!supportsPromptInput.value) return
-  if (testPrompt.value.trim()) return
-  if (grokTestMode.value === 'video') {
-    testPrompt.value = t('admin.accounts.videoPromptDefault')
-  } else if (grokTestMode.value === 'image' || supportsImageTest.value) {
-    testPrompt.value = t('admin.accounts.imagePromptDefault')
-  } else if (grokTestMode.value === 'search') {
-    testPrompt.value = t('admin.accounts.grok.searchQueryDefault')
-  } else if (grokTestMode.value === 'tts') {
-    testPrompt.value = t('admin.accounts.grok.ttsTextDefault')
-  }
+	if (!supportsPromptInput.value) return
+	if (testPrompt.value.trim()) return
+	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+		testPrompt.value = t('admin.accounts.pelican.promptDefault')
+	} else if (grokTestMode.value === 'video') {
+		testPrompt.value = t('admin.accounts.videoPromptDefault')
+	} else if (grokTestMode.value === 'image' || supportsImageTest.value) {
+		testPrompt.value = t('admin.accounts.imagePromptDefault')
+	} else if (grokTestMode.value === 'search') {
+		testPrompt.value = t('admin.accounts.grok.searchQueryDefault')
+	} else if (grokTestMode.value === 'tts') {
+		testPrompt.value = t('admin.accounts.grok.ttsTextDefault')
+	}
 }
 
 const pickDefaultModelForMode = () => {
@@ -732,32 +761,43 @@ const pickDefaultModelForMode = () => {
   }
   selectedModelId.value = opts[0].id
 }
-
 watch(
-  () => props.show,
-  async (newVal) => {
-    if (newVal && props.account) {
-      testPrompt.value = ''
-      testMode.value = 'default'
-      grokTestMode.value = 'text'
-      resetState()
-      await loadAvailableModels()
-      if (isGrokAccount.value) {
-        pickDefaultModelForMode()
-        applyDefaultPromptForMode()
-      }
-    } else {
-      abortStream()
-    }
-  }
+	() => props.show,
+	async (newVal) => {
+		if (newVal && props.account) {
+			testPrompt.value = ''
+			testMode.value = 'default'
+			pelicanTestMode.value = 'default'
+			grokTestMode.value = 'text'
+			resetState()
+			await loadAvailableModels()
+			if (supportsPelicanTest.value) {
+				applyDefaultPromptForMode()
+			}
+			if (isGrokAccount.value) {
+				pickDefaultModelForMode()
+				applyDefaultPromptForMode()
+			}
+		} else {
+			abortStream()
+		}
+	}
 )
 
 watch(grokTestMode, () => {
-  if (!isGrokAccount.value) return
-  testPrompt.value = ''
-  clearMediaUploads()
-  pickDefaultModelForMode()
-  applyDefaultPromptForMode()
+	if (!isGrokAccount.value) return
+	testPrompt.value = ''
+	clearMediaUploads()
+	pickDefaultModelForMode()
+	applyDefaultPromptForMode()
+})
+
+watch(pelicanTestMode, () => {
+	if (!supportsPelicanTest.value) return
+	testPrompt.value = ''
+	if (pelicanTestMode.value === 'pelican') {
+		applyDefaultPromptForMode()
+	}
 })
 
 const loadAvailableModels = async () => {
@@ -854,6 +894,9 @@ const startTest = async () => {
       model_id: showModelSelect.value ? selectedModelId.value : '',
       prompt: supportsPromptInput.value ? testPrompt.value.trim() : ''
     }
+	if (supportsPelicanTest.value) {
+		requestBody.mode = pelicanTestMode.value
+	}
     if (isOpenAIAccount.value) {
       requestBody.mode = testMode.value
     }

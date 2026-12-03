@@ -7,8 +7,22 @@ import settings from './settings'
 import audit from './audit'
 import promptAudit from './promptAudit'
 import plugins from './plugins'
+import qualityTests from './qualityTests'
+
+import qualityPlan from './qualityPlan'
+import qualityBPS from './qualityBPS'
+import qualityHistory from './qualityHistory'
+import bpsPool from './bpsPool'
+import oauth429 from './oauth429'
+import oauthImport from './oauthImport'
 
 export default {
+  qualityPlan,
+  qualityBPS,
+  qualityHistory,
+  bpsPool,
+  oauth429,
+  oauthImport,
   ...overview,
   ...channels,
   ...accounts,
@@ -18,4 +32,5 @@ export default {
   ...audit,
   ...promptAudit,
   ...plugins,
+  ...qualityTests,
 }

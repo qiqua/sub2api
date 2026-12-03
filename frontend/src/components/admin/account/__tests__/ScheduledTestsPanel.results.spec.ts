@@ -15,11 +15,15 @@ function deferred<T>() {
 }
 
 import ScheduledTestsPanel from '../ScheduledTestsPanel.vue'
-const { listByAccount, listResults, showError } = vi.hoisted(() => ({
-  listByAccount: vi.fn(), listResults: vi.fn(), showError: vi.fn(),
+import QualityHistory from '../QualityHistory.vue'
+import QualityPlanFields from '../QualityPlanFields.vue'
+import Select from '@/components/common/Select.vue'
+import Input from '@/components/common/Input.vue'
+const { listByAccount, listResults, create, update, showError, showSuccess } = vi.hoisted(() => ({
+  listByAccount: vi.fn(), listResults: vi.fn(), create: vi.fn(), update: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
 }))
-vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults } } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
+vi.mock('@/api/admin', () => ({ adminAPI: { scheduledTests: { listByAccount, listResults, create, update } } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 
 async function openPanel() {
   const wrapper = shallowMount(ScheduledTestsPanel, {
@@ -82,5 +86,67 @@ describe('scheduled test result selection', () => {
     old.resolve([result(11)])
     await flushPromises()
     expect(wrapper.html()).toBe(current)
+  })
+
+  it('ignores account lists returned after switching accounts', async () => {
+    const old = deferred<{ id: number; model_id: string }[]>()
+    listByAccount.mockReturnValueOnce(old.promise).mockResolvedValueOnce([{ id: 2, model_id: 'current' }])
+    const wrapper = await openPanel()
+    await wrapper.setProps({ accountId: 2 })
+    await flushPromises()
+    old.resolve([{ id: 1, model_id: 'obsolete' }])
+    await flushPromises()
+    expect(wrapper.text()).toContain('current')
+    expect(wrapper.text()).not.toContain('obsolete')
+  })
+
+  it('opens quality evidence by default on a quality plan and discards late connection errors', async () => {
+    listByAccount.mockResolvedValue([{ id: 12, model_id: 'model-12', quality: { action: 'observe' } }])
+    const wrapper = await openPanel()
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    expect(wrapper.findComponent(QualityHistory).props('plan').id).toBe(12)
+    expect(listResults).not.toHaveBeenCalled()
+    const old = deferred<never>()
+    listResults.mockReturnValueOnce(old.promise)
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
+    expect(listResults).toHaveBeenCalledWith(12, 20)
+    await wrapper.get('button[aria-pressed="false"]').trigger('click')
+    old.reject(new Error('obsolete connection failure'))
+    await flushPromises()
+    expect(wrapper.findComponent(QualityHistory).exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('creates a connection plan with the original defaults and requires opt-in for scheduled quality runs', async () => {
+    const wrapper = await openPanel()
+    const quality = { quiz_version: 'quiz-v1', action: 'observe', failure_threshold: 3, pass_threshold: 2, auto_restore: false }
+    for (const config of [null, quality]) {
+      await wrapper.get('button.btn-primary').trigger('click')
+      wrapper.getComponent(Select).vm.$emit('update:modelValue', 'model-A')
+      wrapper.findAllComponents(Input)[0].vm.$emit('update:modelValue', '0 * * * *')
+      if (config) wrapper.getComponent(QualityPlanFields).vm.$emit('update:modelValue', config)
+      await flushPromises()
+      await wrapper.findAll('button').find(b => b.text() === 'common.save')!.trigger('click')
+      await flushPromises()
+    }
+    const common = { account_id: 1, model_id: 'model-A', cron_expression: '0 * * * *', max_results: 100, auto_recover: false }
+    expect(create.mock.calls).toEqual([[{ ...common, enabled: true }], [{ ...common, enabled: false, quality }]])
+  })
+
+  it('converts a quality plan back to connection, preserving existing scheduling fields and edit revision', async () => {
+    const plan = { id: 4, model_id: 'model-A', cron_expression: '0 * * * *', enabled: true, max_results: 250,
+      auto_recover: false, quality: { quiz_version: 'quiz-v1', action: 'model', failure_threshold: 3, pass_threshold: 2, auto_restore: false }, quality_epoch: 7 }
+    listByAccount.mockResolvedValue([plan])
+    update.mockResolvedValue({ ...plan, quality: null, quality_epoch: 8 })
+    const wrapper = await openPanel()
+    await wrapper.get('button[title="admin.scheduledTests.editPlan"]').trigger('click')
+    wrapper.getComponent(QualityPlanFields).vm.$emit('update:modelValue', null)
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'common.save')!.trigger('click')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(4, { model_id: 'model-A', cron_expression: '0 * * * *', enabled: true,
+      max_results: 250, auto_recover: false, quality: null, quality_epoch: 7 })
+    expect(wrapper.text()).toContain('admin.qualityTests.connection')
   })
 })

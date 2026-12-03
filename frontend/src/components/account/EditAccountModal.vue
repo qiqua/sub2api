@@ -2029,6 +2029,12 @@
         </p>
       </div>
 
+      <template v-if="show && account && auth.isAdmin && isExcelBpsEligible(account)">
+        <ExcelBpsFields v-model="excelBpsPatch" :base="account.extra" :groups="groups" />
+        <ExcelBpsAuthorization :key="account.id" :account-id="account.id" />
+        <BPSPoolPanel v-if="auth.isAdmin && account.extra?.openai_excel_bps === true" :account-id="account.id" />
+      </template>
+
       <!-- OpenAI 自动透传开关（OAuth/API Key） -->
       <div
         v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
@@ -3441,6 +3447,11 @@ import type {
   TempUnschedulableScope
 } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ExcelBpsFields from './ExcelBpsFields.vue'
+import ExcelBpsAuthorization from './ExcelBpsAuthorization.vue'
+import BPSPoolPanel from '@/components/admin/account/BPSPoolPanel.vue'
+import { useAuthStore } from '@/stores/auth'
+import { isExcelBpsEligible, type ExcelBpsPatch } from './excelBpsConfig'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
@@ -3553,6 +3564,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
 const browserTimeZone = getBrowserTimeZone()
 
 const selectableGroups = computed(() => {
@@ -4196,6 +4208,7 @@ const customBaseUrlEnabled = ref(false)
 const customBaseUrl = ref('')
 
 // OpenAI 自动透传开关（OAuth/API Key）
+const excelBpsPatch = ref<ExcelBpsPatch>({})
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -4722,6 +4735,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_rate_sync_enabled === true
 
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
+  excelBpsPatch.value = {}
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -6281,6 +6295,7 @@ const handleSubmit = async () => {
     if (props.account.platform === 'openai' && (props.account.type === 'oauth' || props.account.type === 'setup-token' || props.account.type === 'apikey')) {
       const currentExtra = (props.account.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
+      if (isExcelBpsEligible(props.account) && editPlanType.value !== 'free') Object.assign(newExtra, excelBpsPatch.value)
       const hadCodexCLIOnlyEnabled = currentExtra.codex_cli_only === true
       if (props.account.type === 'oauth' || props.account.type === 'setup-token') {
         newExtra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value

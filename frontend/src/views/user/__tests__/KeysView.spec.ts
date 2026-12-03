@@ -62,6 +62,11 @@ const messages: Record<string, string> = {
   'keys.keyCreatedSuccess': 'API key created successfully',
   'keys.keyUpdatedSuccess': 'API key updated successfully',
   'keys.currentConcurrency': 'Current Concurrency',
+  'keys.runningRequests': 'Running',
+  'keys.keyLimit': 'Key limit',
+  'keys.noKeyLimit': 'No limit',
+  'keys.waitingRequests': 'Waiting',
+  'keys.countUnavailable': 'Unavailable',
   'keys.nameLabel': 'Name',
   'keys.namePlaceholder': 'My API Key',
   'keys.primaryGroupLabel': 'Primary group',
@@ -154,6 +159,7 @@ const createApiKey = (): ApiKey => ({
   created_at: '2026-06-27T00:00:00Z',
   updated_at: '2026-06-27T00:00:00Z',
   current_concurrency: 3,
+  concurrency_limit: 0,
   rate_limit_5h: 0,
   rate_limit_1d: 0,
   rate_limit_7d: 0,
@@ -557,10 +563,16 @@ describe('user KeysView column settings', () => {
     expect(columnMenuText).not.toContain('Actions')
   })
 
-  it('renders the current concurrency value', async () => {
+  it.each([
+    [{}, 'No limit', 'Unavailable'],
+    [{ concurrency_limit: 5, waiting_count: 0 }, '5', '0'],
+    [{ concurrency_limit: 2, waiting_count: 4 }, '2', '4'],
+  ] as const)('distinguishes running, limit and queue depth for %j', async (fields, limit, waiting) => {
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), ...fields }], total: 1, pages: 1 })
     const wrapper = await mountView()
-
-    expect(wrapper.get('[data-test="current-concurrency"]').text()).toBe('3')
+    const cell = wrapper.get('[data-test="current-concurrency"]')
+    expect(cell.findAll('dt').map((label) => label.text())).toEqual(['Running', 'Key limit', 'Waiting'])
+    expect(cell.findAll('dd').map((value) => value.text())).toEqual(['3', limit, waiting])
   })
 
   it('marks current concurrency as sortable', async () => {
@@ -578,8 +590,9 @@ describe('user KeysView column settings', () => {
     try {
       wrapper = await mountView()
       expect(visibleColumnKeys(wrapper)).toEqual([
-        'name', 'group', 'key', 'status', 'expires_at', 'last_used_at', 'usage', 'actions',
+        'name', 'group', 'key', 'status', 'current_concurrency', 'expires_at', 'last_used_at', 'usage', 'actions',
       ])
+      expect(wrapper.findComponent({ name: 'DataTable' }).props('selectable')).toBe(true)
       expect(visibleColumnMeta(wrapper).find((column) => column.key === 'group')?.sortable).toBe(true)
 
       listKeys.mockClear()
@@ -681,6 +694,55 @@ describe('user KeysView column settings', () => {
       { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 },
       { routing_mode: 'auto', auto_route_group_ids: [11] }
     )
+  })
+
+  it.each(['0', '9', '2147483647'])('creates with an explicitly entered concurrency limit of %s', async (value) => {
+    getAvailableGroups.mockResolvedValue([createGroup(10, 'Primary')])
+    const wrapper = await mountView()
+    await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+    await wrapper.get('[data-tour="key-form-name"]').setValue('limited key')
+    await wrapper.get('input[name="key-provider"][value="openai"]').setValue()
+    await wrapper.get('[data-tour="key-form-group"]').setValue('10')
+    const input = wrapper.get('#key-concurrency-limit')
+    await input.setValue('')
+    await input.setValue(value)
+    await wrapper.get('#key-form').trigger('submit')
+    expect(createKeyRequest.mock.calls[0][7]).toMatchObject({ concurrency_limit: Number(value) })
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it.each([undefined, '0', '12'])('edits with concurrency input %j', async (value) => {
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), group_id: 10, concurrency_limit: 8 }], total: 1, pages: 1 })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'Edit').trigger('click')
+    const input = wrapper.get<HTMLInputElement>('#key-concurrency-limit')
+    expect(input.element.value).toBe('8')
+    if (value !== undefined) await input.setValue(value)
+    await wrapper.get('#key-form').trigger('submit')
+    expect(updateKeyRequest).toHaveBeenCalledOnce()
+    if (value === undefined) expect(updateKeyRequest.mock.calls[0][1]).not.toHaveProperty('concurrency_limit')
+    else expect(updateKeyRequest.mock.calls[0][1].concurrency_limit).toBe(Number(value))
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it.each(['-1', '0.1', '2147483648', 'null', ''])('blocks invalid input %j and clears the error after correction', async (value) => {
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), group_id: 10 }], total: 1, pages: 1 })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'Edit').trigger('click')
+    const input = wrapper.get('#key-concurrency-limit')
+    await input.setValue(value)
+    await input.trigger('blur')
+    await wrapper.get('#key-form').trigger('submit')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(updateKeyRequest).not.toHaveBeenCalled()
+    await input.setValue('1')
+    expect(input.attributes('aria-invalid')).toBe('false')
+    await wrapper.get('#key-form').trigger('submit')
+    expect(updateKeyRequest).toHaveBeenCalledWith(1, expect.objectContaining({ concurrency_limit: 1 }))
+    await flushPromises()
+    wrapper.unmount()
   })
 
   it('edits an API key and can disable multi-group auto routing', async () => {

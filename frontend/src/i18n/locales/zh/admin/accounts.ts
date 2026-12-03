@@ -1,5 +1,18 @@
 export default {
     accounts: {
+      excelBps: {
+        autoMove: 'Excel 返回 403 时调整此账号的分组', globalAutoMove: '允许账号在 Excel 返回 403 时调整分组',
+        moveTarget: 'Excel 返回 403 时退出所有现有分组并移至', selectTarget: '请选择目标', leaveAllGroups: '退出全部分组', unavailable: '不可用',
+        recoveryInterval: '恢复检查间隔（1 至 10080 分钟）',
+        title: 'Excel / BPS 路由', enabled: '指定模型走 Excel 通道', allModels: '选择所有已获准的模型', models: '上游模型 ID，每行一个', image: '允许图片请求', search: '允许已授权的搜索请求', autoSearch: '允许自动网页搜索', ignoreEncrypted: '允许略过不支持的加密历史', autoDisable: '权限拒绝（403）后关闭 Excel', recoveryProbe: '允许恢复检查（每次检查发起一次简短的付费生成）', group: '恢复成功后加入的分组', noGroup: '保留现有分组', unchanged: '不修改', replaceModels: '替换所选模型列表', bulkHint: '仅修改明确指定的字段。', scopeHint: '保存路由选项后，在账号编辑页为同一用户及工作区独立授权。其他模型继续走原生路由。',
+        globalEnabled: '允许 Excel 独立授权和路由', globalGroup: '允许恢复加入的分组 ID（0 表示保留现有分组）', globalHint: '部署方须取得 OpenAI 批准用于 Excel/BPS 的机密客户端，并登记自己控制的 HTTPS 回调地址。在服务端配置 OPENAI_EXCEL_OAUTH_CLIENT_ID、CLIENT_SECRET、REDIRECT_URI、AUDIENCE 和 BPS_SCOPE（各变量均以 OPENAI_EXCEL_OAUTH_ 开头）。搜索还需单独批准的 SEARCH_SCOPE。普通 Codex 登录不包含此授权。', saveSettings: '保存 Excel 设置', loadError: '无法加载 Excel 设置。', saveError: '无法保存，请检查恢复分组后重试。', saved: 'Excel 设置已保存。', retry: '重新加载设置', invalidGroup: '请输入有效的分组 ID 或 0。',
+        authorization: 'Excel 独立授权', credential: '授权凭据', routing: '路由', reason: '准备状态', ready: '可走 Excel 路由', notReady: '原生路由', history: '授权记录', noHistory: '尚无授权操作记录。', refresh: '刷新状态', probe: '检查恢复权限', revoke: '移除已存授权', consent: '我有权将此账号及工作区授权给已登记的 Excel 客户端。', authorize: '生成授权链接', openConsent: '前往 OpenAI 确认授权', redirect: '粘贴授权完成后跳转的完整回调地址', complete: '完成独立授权', invalidCallback: '请粘贴仅包含一组 code 和 state 的回调地址。', working: '正在检查 Excel 授权…', unknown: '未知状态', actionError: '操作未完成。请先刷新状态，再重试。',
+        ruleConsent: '质量计划 #{plan} 已达到阈值。请在此完成独立授权。下一轮原生质量检测会重新判断是否切换路由。',
+        callbackPending: '管理员已生成授权链接，请在链接过期前完成上游授权并提交回调。',
+        states: { missing: '尚未授权', ready: '已保存', forbidden: '权限被拒绝', rejected: '授权被拒绝', revoked: '已移除' },
+        reasons: { ineligible: '不支持此类账号或套餐', global_disabled: '网关设置已关闭 Excel', account_disabled: '该账号已关闭 Excel', identity_missing: '缺少母账号的用户或工作区标识', identity_mismatch: '授权对应的用户或工作区不匹配', provider_unconfigured: '请在服务端配置已批准的 OAuth 客户端', authorization_required: '请完成独立授权', reauthorize: '请重新授权此账号', permission_denied: '上游拒绝了权限', no_models: '请至少选择一个模型', ready: '授权及路由已就绪', refresh_due: '下次使用时刷新授权' },
+        events: { preparing: '已生成授权链接', authorized: '授权已验证并保存', refreshed: '授权已刷新', rejected: '授权被拒绝', revoked: '已移除本地授权', disabled_403: '权限拒绝后已关闭 Excel', moved_403: '权限拒绝后已变更分组归属', probe_claimed: '已安排恢复检查', recovered: '恢复检查通过' },
+      },
       title: '账号管理',
       description: '管理 AI 平台账号和 Cookie',
       createAccount: '添加账号',
@@ -890,6 +903,14 @@ export default {
         testModeDefault: '常规请求',
         testModeCompact: 'Compact 探测',
         modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
+      },
+      pelican: {
+        testMode: '鹈鹕测智',
+        defaultMode: '常规连接测试',
+        promptLabel: '鹈鹕测试题目',
+        promptPlaceholder: '输入要求模型返回 HTML 或 SVG 的题目。',
+        promptDefault: '创建一个独立 HTML，使用内联 SVG 绘制一只鹈鹕骑自行车的循环 2D 动画。只输出 HTML，不要解释。',
+        promptHint: '结果必须包含 HTML 或 SVG。连通成功不等于测智通过。'
       },
       grok: {
         baseUrlHint: 'Grok OAuth 账号会转发到官方 xAI API Base URL。',

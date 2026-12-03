@@ -6,7 +6,13 @@
     close-on-click-outside
     @close="handleClose"
   >
-    <form id="import-data-form" class="space-y-4" @submit.prevent="handleImport">
+    <fieldset :disabled="importing || oauthBusy" class="mb-4 flex flex-wrap gap-x-5 gap-y-2">
+      <legend class="input-label">{{ t('admin.oauthImport.method') }}</legend>
+      <label class="flex items-center gap-2"><input v-model="method" type="radio" value="json" :name="methodId" />{{ t('admin.oauthImport.json') }}</label>
+      <label v-if="auth.isAdmin" class="flex items-center gap-2"><input v-model="method" type="radio" value="oauth" :name="methodId" />{{ t('admin.oauthImport.oauth') }}</label>
+    </fieldset>
+    <CompletedOAuthImport v-if="show && method === 'oauth' && auth.isAdmin" @busy="oauthBusy = $event" @completed="hasCreatedData = true" />
+    <form v-else id="import-data-form" class="space-y-4" @submit.prevent="handleImport">
       <div class="text-sm text-gray-600 dark:text-dark-300">
         {{ t('admin.accounts.dataImportHint') }}
       </div>
@@ -17,7 +23,7 @@
       </div>
 
       <div>
-        <label class="input-label">{{ t('admin.accounts.dataImportFile') }}</label>
+        <label class="input-label" :for="`${methodId}-file`">{{ t('admin.accounts.dataImportFile') }}</label>
         <div
           class="flex items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3 transition-colors"
           :class="dragActive
@@ -42,6 +48,7 @@
           </button>
         </div>
         <input
+          :id="`${methodId}-file`"
           ref="fileInput"
           type="file"
           class="hidden"
@@ -53,6 +60,7 @@
 
       <div
         v-if="result"
+        role="status"
         class="space-y-2 rounded-xl border border-gray-200 p-4 dark:border-dark-700"
       >
         <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -61,6 +69,12 @@
         <div class="text-sm text-gray-700 dark:text-dark-300">
           {{ t('admin.accounts.dataImportResultSummary', result) }}
         </div>
+        <p v-if="result.account_reused !== undefined || result.account_paused !== undefined" class="text-sm">
+          {{ t('admin.oauthImport.jsonCounts', { reused: result.account_reused ?? 0, paused: result.account_paused ?? 0 }) }}
+        </p>
+        <ul v-if="result.paused_accounts?.length" class="max-h-48 list-disc overflow-auto pl-5 text-sm">
+          <li v-for="(account, index) in result.paused_accounts" :key="index" class="break-words">{{ account.name }}: {{ pauseReason(account.reason) }}</li>
+        </ul>
 
         <div v-if="errorItems.length" class="mt-2">
           <div class="text-sm font-medium text-red-600 dark:text-red-400">
@@ -79,10 +93,11 @@
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleClose">
-          {{ t('common.cancel') }}
+        <button class="btn btn-secondary" type="button" :disabled="importing || oauthBusy" @click="handleClose">
+          {{ hasCreatedData ? t('admin.oauthImport.close') : t('common.cancel') }}
         </button>
         <button
+          v-if="method === 'json'"
           class="btn btn-primary"
           type="submit"
           form="import-data-form"
@@ -96,11 +111,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useOAuthImportMessages } from '@/composables/useOAuthImportMessages'
+import CompletedOAuthImport from './CompletedOAuthImport.vue'
 import type { AdminDataImportResult, AdminDataPayload } from '@/types'
 
 interface Props {
@@ -117,6 +135,11 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
+const { pauseReason } = useOAuthImportMessages()
+const methodId = useId()
+const method = ref<'json' | 'oauth'>('json')
+const oauthBusy = ref(false)
 
 const importing = ref(false)
 const files = ref<File[]>([])
@@ -139,6 +162,8 @@ watch(
   () => props.show,
   (open) => {
     if (open) {
+      method.value = 'json'
+      oauthBusy.value = false
       files.value = []
       dragDepth.value = 0
       hasCreatedData.value = false
@@ -161,7 +186,7 @@ const handleFileChange = (event: Event) => {
 }
 
 const handleClose = () => {
-  if (importing.value) return
+  if (importing.value || oauthBusy.value) return
   if (hasCreatedData.value) {
     hasCreatedData.value = false
     emit('imported')
@@ -267,6 +292,7 @@ const mergeDataPayloads = (payloads: AdminDataPayload[]): AdminDataPayload => {
 }
 
 const handleImport = async () => {
+  if (importing.value || method.value !== 'json') return
   if (files.value.length === 0) {
     appStore.showError(t('admin.accounts.dataImportSelectFile'))
     return
@@ -300,6 +326,7 @@ const handleImport = async () => {
 
     result.value = res
 
+    if (res.account_created > 0 || res.proxy_created > 0) hasCreatedData.value = true
     const msgParams: Record<string, unknown> = {
       account_created: res.account_created,
       account_failed: res.account_failed,
@@ -308,14 +335,11 @@ const handleImport = async () => {
       proxy_failed: res.proxy_failed,
     }
     if (res.account_failed > 0 || res.proxy_failed > 0) {
-      // 部分成功也创建了数据;弹窗关闭时通过 imported 通知父组件刷新列表
-      if (res.account_created > 0 || res.proxy_created > 0) {
-        hasCreatedData.value = true
-      }
       appStore.showError(t('admin.accounts.dataImportCompletedWithErrors', msgParams))
     } else {
       appStore.showSuccess(t('admin.accounts.dataImportSuccess', msgParams))
-      emit('imported')
+      // Keep the summary visible when imports were paused or reused.
+      if (!res.account_paused && !res.account_reused) emit('imported')
     }
   } catch (error: any) {
     appStore.showError(error?.message || t('admin.accounts.dataImportFailed'))

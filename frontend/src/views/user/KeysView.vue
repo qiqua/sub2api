@@ -12,16 +12,18 @@
             {{ t('keys.createKey') }}
           </button>
         </div>
-        <div v-if="selectedIds.length" class="hidden" aria-hidden="true">
+        <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 py-2 text-sm">
           <span>{{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}</span>
           <button
             data-test="bulk-edit-keys"
+            type="button"
+            class="btn btn-secondary"
             :disabled="loading"
             @click="showBulkEditModal = true"
           >
             {{ t('keys.bulkEdit.title') }}
           </button>
-          <button @click="selectedIds = []">{{ t('keys.bulkEdit.clearSelection') }}</button>
+          <button type="button" class="btn btn-ghost" @click="selectedIds = []">{{ t('keys.bulkEdit.clearSelection') }}</button>
         </div>
         <div class="hidden" aria-hidden="true">
           <div class="flex items-center gap-3">
@@ -45,8 +47,8 @@
             <h3>已创建 {{ pagination.total }} 个密钥</h3>
             <p>创建、启停和配置 API 密钥。</p>
           </div>
-          <div v-if="isLegacyTestMode" class="keys-toolbar-actions">
-            <div class="relative" ref="columnDropdownRef">
+          <div class="keys-toolbar-actions">
+            <div v-if="isLegacyTestMode" class="relative" ref="columnDropdownRef">
               <button
                 @click="showColumnDropdown = !showColumnDropdown"
                 class="keys-column-settings"
@@ -85,7 +87,7 @@
           :columns="columns"
           :data="apiKeys"
           :loading="loading"
-          :selectable="isLegacyTestMode"
+          selectable
           row-key="id"
           :selected-keys="selectedIds"
           :selection-label="(key: ApiKey) => t('keys.bulkEdit.selectKey', { name: key.name })"
@@ -190,17 +192,15 @@
             <span>路由目标</span>
           </template>
 
-          <template #cell-current_concurrency="{ value }">
-            <span
-              :class="[
-                'inline-flex min-w-8 items-center justify-center rounded px-2 py-1 text-sm font-semibold tabular-nums',
-                (value ?? 0) > 0
-                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/25 dark:text-emerald-300 dark:ring-emerald-800'
-                  : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'
-              ]"
-            >
-              {{ value ?? 0 }}
-            </span>
+          <template #cell-current_concurrency="{ value, row }">
+            <dl class="inline-grid grid-cols-[auto_auto] gap-x-3 text-sm tabular-nums">
+              <dt>{{ t('keys.runningRequests') }}</dt>
+              <dd class="text-right font-medium">{{ value ?? t('keys.countUnavailable') }}</dd>
+              <dt>{{ t('keys.keyLimit') }}</dt>
+              <dd class="text-right">{{ row.concurrency_limit === 0 ? t('keys.noKeyLimit') : row.concurrency_limit ?? t('keys.countUnavailable') }}</dd>
+              <dt>{{ t('keys.waitingRequests') }}</dt>
+              <dd class="text-right">{{ row.waiting_count ?? t('keys.countUnavailable') }}</dd>
+            </dl>
           </template>
 
           <template #cell-usage="{ row }">
@@ -797,6 +797,12 @@
           </div>
         </div>
 
+        <KeyConcurrencyLimitInput
+          id="key-concurrency-limit"
+          v-model="formData.concurrency_limit"
+          @update:model-value="concurrencyLimitEdited = true"
+        />
+
         <!-- Rate Limit Section -->
         <div class="space-y-3">
           <div class="flex items-center justify-between">
@@ -1367,6 +1373,8 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import KeyConcurrencyLimitInput from '@/components/keys/KeyConcurrencyLimitInput.vue'
+import { MAX_KEY_CONCURRENCY_LIMIT, parseKeyConcurrencyLimit } from '@/utils/keyConcurrencyLimit'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1425,6 +1433,7 @@ const visualColumns = computed<Column[]>(() => [
   { key: 'group', label: '路由目标', sortable: true, class: 'keys-col-route' },
   { key: 'key', label: '密钥', sortable: false, class: 'keys-col-secret' },
   { key: 'status', label: t('common.status'), sortable: false, class: 'keys-col-status' },
+  { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true },
   { key: 'expires_at', label: t('keys.expiresAt'), sortable: false, class: 'keys-col-expires' },
   { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: false, class: 'keys-col-last-used' },
   { key: 'usage', label: t('keys.usage'), sortable: false, class: 'keys-col-usage' },
@@ -1614,6 +1623,7 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
   }
 }
 
+const concurrencyLimitEdited = ref(false)
 const formData = ref({
   name: '',
   group_id: null as number | null,
@@ -1627,6 +1637,7 @@ const formData = ref({
   ip_blacklist: '',
   // Quota settings (empty = unlimited)
   enable_quota: false,
+  concurrency_limit: '0',
   quota: null as number | null,
   // Rate limit settings
   enable_rate_limit: false,
@@ -2032,6 +2043,7 @@ const handleSort = (key: string, order: 'asc' | 'desc') => {
 
 const editKey = (key: ApiKey) => {
   selectedKey.value = key
+  concurrencyLimitEdited.value = false
   const hasIPRestriction = (key.ip_whitelist?.length > 0) || (key.ip_blacklist?.length > 0)
   const hasExpiration = !!key.expires_at
   formData.value = {
@@ -2047,6 +2059,7 @@ const editKey = (key: ApiKey) => {
     ip_blacklist: (key.ip_blacklist || []).join('\n'),
     enable_quota: key.quota > 0,
     quota: key.quota > 0 ? key.quota : null,
+    concurrency_limit: String(key.concurrency_limit ?? 0),
     enable_rate_limit: (key.rate_limit_5h > 0) || (key.rate_limit_1d > 0) || (key.rate_limit_7d > 0),
     rate_limit_5h: key.rate_limit_5h || null,
     rate_limit_1d: key.rate_limit_1d || null,
@@ -2199,6 +2212,12 @@ const handleSubmit = async () => {
     }
   }
 
+  const concurrencyLimit = parseKeyConcurrencyLimit(formData.value.concurrency_limit)
+  if (concurrencyLimit === undefined) {
+    appStore.showError(t('keys.invalidConcurrencyLimit', { max: MAX_KEY_CONCURRENCY_LIMIT }))
+    return
+  }
+
   // Parse IP lists only if IP restriction is enabled
   const parseIPList = (text: string): string[] =>
     text.split('\n').map(ip => ip.trim()).filter(ip => ip.length > 0)
@@ -2257,6 +2276,7 @@ const handleSubmit = async () => {
         rate_limit_1d: rateLimitData.rate_limit_1d,
         rate_limit_7d: rateLimitData.rate_limit_7d,
       }
+      if (concurrencyLimitEdited.value) updates.concurrency_limit = concurrencyLimit
       if (shouldSubmitEditStatus(selectedKey.value, formData.value.status)) {
         updates.status = formData.value.status
       }
@@ -2272,7 +2292,7 @@ const handleSubmit = async () => {
         ipBlacklist,
         quota,
         expiresInDays,
-        rateLimitData,
+        concurrencyLimitEdited.value ? { ...rateLimitData, concurrency_limit: concurrencyLimit } : rateLimitData,
         routingData
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
@@ -2316,6 +2336,7 @@ const closeModals = () => {
   showCreateModal.value = false
   showEditModal.value = false
   selectedKey.value = null
+  concurrencyLimitEdited.value = false
   formData.value = {
     name: '',
     group_id: null,
@@ -2328,6 +2349,7 @@ const closeModals = () => {
     ip_whitelist: '',
     ip_blacklist: '',
     enable_quota: false,
+    concurrency_limit: '0',
     quota: null,
     enable_rate_limit: false,
     rate_limit_5h: null,

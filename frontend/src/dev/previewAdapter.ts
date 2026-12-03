@@ -130,6 +130,7 @@ function keyList(params: PreviewRecord): PreviewRecord {
 function normalizeKey(key: PreviewRecord): PreviewRecord {
   // Older fixtures used "manual" before the API named this mode "fixed".
   if (key.routing_mode === 'manual') key.routing_mode = 'fixed'
+  key.concurrency_limit ??= 0
   return key
 }
 
@@ -182,6 +183,7 @@ function handleKeys(method: string, path: string, config: InternalAxiosRequestCo
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       current_concurrency: 0,
+      concurrency_limit: body.concurrency_limit ?? 0,
       group,
       rate_limit_5h: Number(body.rate_limit_5h || 0),
       rate_limit_1d: Number(body.rate_limit_1d || 0),

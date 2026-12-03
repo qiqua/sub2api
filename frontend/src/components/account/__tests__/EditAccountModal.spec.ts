@@ -7,10 +7,11 @@ import {
   setPlatformCatalog
 } from '@/constants/platformCatalog'
 
-const { updateAccountMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode } = vi.hoisted(() => ({
+const { updateAccountMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode, authIsAdmin } = vi.hoisted(() => ({
   updateAccountMock: vi.fn(),
   previewUpstreamGroup: vi.fn(),
   checkMixedChannelRiskMock: vi.fn(),
+  authIsAdmin: { value: true },
   authIsSimpleMode: { value: true }
 }))
 
@@ -24,6 +25,7 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
+    get isAdmin() { return authIsAdmin.value },
     get isSimpleMode() {
       return authIsSimpleMode.value
     }
@@ -321,6 +323,8 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
     global: {
       stubs: {
         BaseDialog: BaseDialogStub,
+        ExcelBpsAuthorization: true,
+        BPSPoolPanel: true,
         Select: SelectStub,
         Icon: true,
         ProxySelector: true,
@@ -334,9 +338,25 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
 describe('EditAccountModal', () => {
   beforeEach(() => {
     authIsSimpleMode.value = true
+    authIsAdmin.value = true
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('mounts the BPS exit picker only for a full admin editing a saved enabled account', async () => {
+    const account = buildOpenAIOAuthParentAccount()
+    const wrapper = mountModal(account)
+    const picker = () => wrapper.findComponent({ name: 'BPSPoolPanel' })
+    expect(picker().exists()).toBe(false)
+    const enabled = { ...account, extra: { openai_excel_bps: true } }
+    await wrapper.setProps({ account: enabled })
+    expect(picker().props('accountId')).toBe(account.id)
+    wrapper.unmount()
+    authIsAdmin.value = false
+    const restricted = mountModal(enabled)
+    expect(restricted.findComponent({ name: 'BPSPoolPanel' }).exists()).toBe(false)
+    restricted.unmount()
+  })
 
   it('uses the saved connection until the administrator changes the upstream', async () => {
     const account = buildAccount()

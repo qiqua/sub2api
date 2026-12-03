@@ -220,4 +220,50 @@ describe('AccountTestModal', () => {
       mode: 'compact'
     })
   })
+
+  it('Anthropic Pelican 测试会携带题目和 pelican mode', async () => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' }
+    ])
+    global.fetch = vi.fn().mockResolvedValue(
+      createStreamResponse([
+        'data: {"type":"test_complete","success":true}\n'
+      ])
+    )
+
+    const wrapper = mountModal({
+      id: 42,
+      name: 'Claude OAuth',
+      platform: 'anthropic',
+      type: 'oauth',
+      status: 'active'
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      selectedModelId: string
+      pelicanTestMode: string
+      testPrompt: string
+      startTest: () => Promise<void>
+    }
+    vm.selectedModelId = 'claude-sonnet-4-6'
+    vm.pelicanTestMode = 'pelican'
+    vm.testPrompt = 'draw the custom pelican animation'
+    await vm.startTest()
+    await flushPromises()
+
+    const fetchCall = vi.mocked(global.fetch).mock.calls[0]
+    expect(fetchCall).toBeDefined()
+    if (!fetchCall) throw new Error('expected Pelican test request')
+    const request = fetchCall[1]
+    expect(request).toBeDefined()
+    if (!request) throw new Error('expected Pelican test request options')
+    expect(JSON.parse(String(request.body))).toMatchObject({
+      model_id: 'claude-sonnet-4-6',
+      prompt: 'draw the custom pelican animation',
+      mode: 'pelican'
+    })
+  })
+
 })

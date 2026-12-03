@@ -149,4 +149,22 @@ describe('admin AccountsView priority column preferences', () => {
     )
     expect(JSON.parse(localStorage.getItem('account-hidden-columns') || '[]')).not.toContain('priority')
   })
+
+  it('retains the saved layout in memory if its migration cannot be written', async () => {
+    const saved = JSON.stringify(['priority'])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'account-hidden-columns' ? saved : null,
+      setItem: () => { throw new DOMException('Storage full', 'QuotaExceededError') }
+    })
+    try {
+      const wrapper = mountView()
+      await flushPromises()
+      expect(wrapper.find('[data-column="priority"]').exists()).toBe(false)
+      expect(wrapper.find('[data-column="scheduler_score"]').exists()).toBe(false)
+      expect(wrapper.find('[data-column="today_stats"]').exists()).toBe(true)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

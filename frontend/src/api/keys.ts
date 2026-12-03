@@ -5,6 +5,13 @@
 
 import { apiClient } from './client'
 import type { ApiKey, ApiKeyRoutingMode, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
+import { isKeyConcurrencyLimit, MAX_KEY_CONCURRENCY_LIMIT } from '@/utils/keyConcurrencyLimit'
+
+function validateConcurrencyLimit(value: unknown): void {
+  if (value !== undefined && !isKeyConcurrencyLimit(value)) {
+    throw new RangeError(`concurrency_limit must be an integer from 0 to ${MAX_KEY_CONCURRENCY_LIMIT}`)
+  }
+}
 
 /**
  * List all API keys for current user
@@ -54,7 +61,7 @@ export async function getById(id: number): Promise<ApiKey> {
  * @param ipBlacklist - Optional IP blacklist
  * @param quota - Optional quota limit in USD (0 = unlimited)
  * @param expiresInDays - Optional days until expiry (undefined = never expires)
- * @param rateLimitData - Optional rate limit fields
+ * @param limits - Optional spending and concurrency limits
  * @param routingData - Optional automatic same-platform group routing fields
  * @returns Created API key
  */
@@ -66,7 +73,7 @@ export async function create(
   ipBlacklist?: string[],
   quota?: number,
   expiresInDays?: number,
-  rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
+  limits?: Pick<CreateApiKeyRequest, 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d' | 'concurrency_limit'>,
   routingData?: { routing_mode?: ApiKeyRoutingMode; auto_route_group_ids?: number[] }
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name }
@@ -88,15 +95,11 @@ export async function create(
   if (expiresInDays !== undefined && expiresInDays > 0) {
     payload.expires_in_days = expiresInDays
   }
-  if (rateLimitData?.rate_limit_5h && rateLimitData.rate_limit_5h > 0) {
-    payload.rate_limit_5h = rateLimitData.rate_limit_5h
-  }
-  if (rateLimitData?.rate_limit_1d && rateLimitData.rate_limit_1d > 0) {
-    payload.rate_limit_1d = rateLimitData.rate_limit_1d
-  }
-  if (rateLimitData?.rate_limit_7d && rateLimitData.rate_limit_7d > 0) {
-    payload.rate_limit_7d = rateLimitData.rate_limit_7d
-  }
+  validateConcurrencyLimit(limits?.concurrency_limit)
+  if (limits?.concurrency_limit !== undefined) payload.concurrency_limit = limits.concurrency_limit
+  if (limits?.rate_limit_5h && limits.rate_limit_5h > 0) payload.rate_limit_5h = limits.rate_limit_5h
+  if (limits?.rate_limit_1d && limits.rate_limit_1d > 0) payload.rate_limit_1d = limits.rate_limit_1d
+  if (limits?.rate_limit_7d && limits.rate_limit_7d > 0) payload.rate_limit_7d = limits.rate_limit_7d
   if (routingData?.routing_mode) {
     payload.routing_mode = routingData.routing_mode
   }
@@ -115,6 +118,7 @@ export async function create(
  * @returns Updated API key
  */
 export async function update(id: number, updates: UpdateApiKeyRequest): Promise<ApiKey> {
+  validateConcurrencyLimit(updates.concurrency_limit)
   const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates)
   return data
 }
@@ -129,6 +133,7 @@ export async function bulkUpdate(
   ids: number[],
   updates: UpdateApiKeyRequest
 ): Promise<BulkUpdateApiKeysResult> {
+  validateConcurrencyLimit(updates.concurrency_limit)
   const uniqueIds = [...new Set(ids)]
   const result: BulkUpdateApiKeysResult = { succeededIds: [], failures: [] }
   for (let offset = 0; offset < uniqueIds.length; offset += 5) {
