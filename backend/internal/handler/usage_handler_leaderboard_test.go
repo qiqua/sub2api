@@ -41,7 +41,7 @@ type leaderboardUsageStub struct {
 func (s *leaderboardUsageStub) GetLeaderboard(_ context.Context, start, end time.Time, dimension usagestats.LeaderboardDimension, limit, owner int64) (*usagestats.LeaderboardResponse, error) {
 	s.start, s.end, s.dimension, s.owner, s.limit = start, end, dimension, owner, limit
 	return &usagestats.LeaderboardResponse{
-		Items: []usagestats.LeaderboardItem{{Name: "Work", ActualCost: 2.5, Requests: 2, Tokens: 9}},
+		Items:           []usagestats.LeaderboardItem{{Name: "Work", ActualCost: 2.5, Requests: 2, Tokens: 9}},
 		TotalActualCost: 2.5, TotalRequests: 2, TotalTokens: 9, TotalItems: 1,
 	}, nil
 }

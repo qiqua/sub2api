@@ -22,6 +22,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/UsageStatsView.spec.ts \
 	src/views/user/__tests__/LeaderboardView.spec.ts \
 	src/views/user/__tests__/RouteSettingsView.spec.ts \
+	src/components/user/__tests__/UserRequestLogsTable.spec.ts \
 	src/api/__tests__/channelMonitorV2.spec.ts \
 	src/views/auth/__tests__/LinuxDoCallbackView.spec.ts \
 	src/views/auth/__tests__/WechatCallbackView.spec.ts \

@@ -47,7 +47,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 				return
 			}
 		}
-		writeOpenAIModelsResponse(c, manifest)
+		h.writeCodexModelsResponse(c, apiKey.Group, manifest)
 	}
 	if primaryAllowlist.Enabled {
 		// Match the ETag only after applying both groups' listing restrictions.
@@ -168,4 +168,14 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		writeManifest(manifest)
 		return
 	}
+}
+
+// writeCodexModelsResponse records the ETag the group's manifest is served with,
+// so codex.response.metadata events can be translated to it, and writes the
+// manifest response.
+func (h *OpenAIGatewayHandler) writeCodexModelsResponse(c *gin.Context, group *service.Group, manifest *service.OpenAIModelsResponse) {
+	if group != nil && h.gatewayService != nil {
+		h.gatewayService.RecordCodexModelsManifestETag(group.ID, manifest)
+	}
+	writeOpenAIModelsResponse(c, manifest)
 }

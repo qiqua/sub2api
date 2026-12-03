@@ -45,6 +45,16 @@ describe('UserRequestLogsTable output rate', () => {
 })
 
 describe('UserRequestLogsTable request metadata', () => {
+  it.each([undefined, 'requested', 'served'])('renders only a distinct disclosed response model (%s)', responseModel => {
+    const row = { id: 1, model: 'requested', response_model: responseModel, created_at: '2026-11-11T00:00:00Z' } as UsageLog
+    const wrapper = mount(UserRequestLogsTable, { props: { data: [row] }, global: { stubs: { Icon: true } } })
+    const cell = wrapper.get('.model-cell')
+    expect(cell.text()).toContain('requested')
+    if (responseModel === 'served') expect(cell.get('small').text()).toContain('served')
+    else expect(cell.find('small').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each([
     { http_method: 'POST', status_code: 201, attempt_count: 3, statusClass: 'is-success' },
     { http_method: 'GET', status_code: 101, attempt_count: 1, statusClass: 'is-success' },

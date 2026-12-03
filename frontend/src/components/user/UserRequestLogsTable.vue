@@ -47,7 +47,12 @@
               <td class="time-cell">{{ formatDate(row.created_at) }}</td>
               <td class="key-cell">{{ keyName(row) }}</td>
               <td class="request-id" :title="row.request_id">{{ shortId(row.request_id) }}</td>
-              <td class="model-cell">{{ row.model || '-' }}</td>
+              <td class="model-cell">
+                {{ row.model || '-' }}
+                <small v-if="row.response_model && row.response_model !== row.model" class="block text-gray-500 dark:text-gray-400">
+                  {{ t('usage.responseModel') }}: {{ row.response_model }}
+                </small>
+              </td>
               <td><span class="channel-badge"><span class="channel-dot">◉</span>{{ groupName(row) }}</span><span :class="billingBadgeClass(row)">{{ billingLabel(row) }}</span></td>
               <td><span class="effort-badge">{{ formatReasoningEffort(row.reasoning_effort) }}</span></td>
               <td><span class="method-badge">{{ methodLabel(row) }}</span></td>

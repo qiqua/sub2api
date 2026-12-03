@@ -205,34 +205,24 @@
 
           <template #cell-usage="{ row }">
             <div class="keys-usage-cell">
-              <div class="keys-usage-period">
-                <div class="keys-usage-total">
-                  <span>今日</span>
-                  <span
-                    v-if="usageLoading && !usageStats[row.id]"
-                    data-test="usage-pending"
-                    class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
-                  />
-                  <strong v-else>${{ (usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4) }}</strong>
-                </div>
-                <div v-if="!usageLoading || usageStats[row.id]" class="keys-usage-breakdown">
-                  <span>余额消耗 $0.0000</span>
-                  <span>订阅消耗 ${{ (usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4) }}</span>
-                </div>
+              <div class="keys-usage-total">
+                <span>{{ t('keys.today') }}</span>
+                <span
+                  v-if="usageLoading"
+                  data-test="usage-pending"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <strong v-else-if="usageStats[row.id]">${{ usageStats[row.id].today_actual_cost.toFixed(4) }}</strong>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
-              <div class="keys-usage-period">
-                <div class="keys-usage-total">
-                  <span>近30天</span>
-                  <span
-                    v-if="usageLoading && !usageStats[row.id]"
-                    class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
-                  />
-                  <strong v-else>${{ (usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4) }}</strong>
-                </div>
-                <div v-if="!usageLoading || usageStats[row.id]" class="keys-usage-breakdown">
-                  <span>余额消耗 $0.0000</span>
-                  <span>订阅消耗 ${{ (usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4) }}</span>
-                </div>
+              <div class="keys-usage-total">
+                <span>{{ t('keys.total') }}</span>
+                <span
+                  v-if="usageLoading"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <strong v-else-if="usageStats[row.id]">${{ usageStats[row.id].total_actual_cost.toFixed(4) }}</strong>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
             </div>
           </template>
@@ -1928,6 +1918,7 @@ const loadApiKeys = async () => {
   abortController = controller
   const { signal } = controller
   loading.value = true
+  usageStats.value = {}
   usageLoading.value = false
   try {
     // Build filters
@@ -2605,10 +2596,8 @@ onUnmounted(() => {
 }
 
 .keys-usage-cell { display: grid; min-width: 16rem; gap: 0.5rem; color: #5f6f8a; font-size: 0.75rem; line-height: 1.45; }
-.keys-usage-period { display: grid; gap: 0.15rem; }
-.keys-usage-total, .keys-usage-breakdown { display: flex; justify-content: space-between; gap: 0.75rem; }
+.keys-usage-total { display: flex; justify-content: space-between; gap: 0.75rem; }
 .keys-usage-cell strong { color: #13213b; font-weight: 650; }
-.keys-usage-breakdown { color: #2864e8; font-size: 0.68rem; }
 
 .keys-data-table :deep(th) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
 
@@ -2637,10 +2626,5 @@ onUnmounted(() => {
   .keys-table-summary { padding-inline: 0.8rem; }
   .keys-row-actions { flex-wrap: wrap; justify-content: flex-end; white-space: normal; }
   .keys-usage-cell { width: 100%; min-width: 0; }
-}
-
-@media (max-width: 420px) {
-  .keys-usage-breakdown { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .keys-usage-breakdown span { min-width: 0; overflow-wrap: anywhere; }
 }
 </style>
