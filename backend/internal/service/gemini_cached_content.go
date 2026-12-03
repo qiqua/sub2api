@@ -844,6 +844,8 @@ func (s *GeminiCachedContentService) recoverStaleMutation(ctx context.Context, i
 	if err != nil || record == nil {
 		return false, err
 	}
+	// Recovery has no HTTP request. Use the group that owns the stored mutation.
+	ctx = withQualityRouteGroup(ctx, &record.GroupID)
 	forget, err := s.rollbackUpstream(ctx, record)
 	if err != nil {
 		return false, err
@@ -990,7 +992,7 @@ func (s *GeminiCachedContentService) CreateUpstream(ctx context.Context, account
 	if err != nil {
 		return nil, err
 	}
-	respBody, err := s.doUpstream(ctx, account, http.MethodPost, collectionURL, body, geminiCachedContentUpstreamTimeout)
+	respBody, err := s.doUpstream(ctx, account, http.MethodPost, collectionURL, body, "", geminiCachedContentUpstreamTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -1012,7 +1014,7 @@ func (s *GeminiCachedContentService) PatchUpstream(ctx context.Context, account 
 	}
 	seconds := int64(math.Ceil(ttl.Seconds()))
 	body, _ := json.Marshal(map[string]any{"ttl": fmt.Sprintf("%ds", seconds)})
-	respBody, err := s.doUpstream(ctx, account, http.MethodPatch, resourceURL+"?updateMask=ttl", body, geminiCachedContentMutationUpstreamTimeout)
+	respBody, err := s.doUpstream(ctx, account, http.MethodPatch, resourceURL+"?updateMask=ttl", body, record.UpstreamModelID(), geminiCachedContentMutationUpstreamTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -1031,7 +1033,7 @@ func (s *GeminiCachedContentService) DeleteUpstream(ctx context.Context, account
 	if err != nil {
 		return err
 	}
-	_, err = s.doUpstream(ctx, account, http.MethodDelete, resourceURL, nil, geminiCachedContentMutationUpstreamTimeout)
+	_, err = s.doUpstream(ctx, account, http.MethodDelete, resourceURL, nil, record.UpstreamModelID(), geminiCachedContentMutationUpstreamTimeout)
 	return err
 }
 
@@ -1054,7 +1056,7 @@ func geminiCachedContentNotSent(err error) error {
 
 // doUpstream 调用上游缓存接口并返回 2xx 响应体，单次调用不超过 timeout。上游调用与客户端连接脱钩：客户端断开不会中途取消
 // 已发出的创建 / 修改，调用方据结果完成落库、计费或清理。请求发出前的失败包装为 ErrGeminiCachedContentRequestNotSent。
-func (s *GeminiCachedContentService) doUpstream(ctx context.Context, account *Account, method, target string, body []byte, timeout time.Duration) ([]byte, error) {
+func (s *GeminiCachedContentService) doUpstream(ctx context.Context, account *Account, method, target string, body []byte, storedModel string, timeout time.Duration) ([]byte, error) {
 	if s.compat == nil || s.compat.httpUpstream == nil {
 		return nil, geminiCachedContentNotSent(errors.New("gemini upstream client not configured"))
 	}
@@ -1094,7 +1096,15 @@ func (s *GeminiCachedContentService) doUpstream(ctx context.Context, account *Ac
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.compat.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+	var resp *http.Response
+	if storedModel != "" {
+		resp, err = doWithPinnedQualityModel(s.compat.httpUpstream, req, proxyURL, account, storedModel)
+	} else {
+		resp, err = s.compat.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+	}
+	if errors.Is(err, errAccountQualityHeld) {
+		return nil, geminiCachedContentNotSent(err)
+	}
 	if err != nil {
 		return nil, err
 	}

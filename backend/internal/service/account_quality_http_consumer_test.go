@@ -162,3 +162,52 @@ func TestAccountQualityGeminiHTTPConsumer(t *testing.T) {
 		}
 	}
 }
+
+type qualityReaderMissing struct{ AccountRepository }
+
+func TestQualityTransportRechecksBeforeEachSend(t *testing.T) {
+	group := int64(23)
+	account := &Account{ID: 41}
+	repo := &qualityHTTPAccounts{account: account}
+	calls := 0
+	wire := qualityProbeWire(func(*http.Request, string, int64, int) (*http.Response, error) {
+		calls++
+		return qualityProbeResponse(200, "application/json", `{}`), nil
+	})
+	req, err := http.NewRequestWithContext(withQualityRouteGroup(context.Background(), &group), http.MethodPost, "https://fixture.invalid/v1beta/cachedContents", bytes.NewReader([]byte(`{"model":"models/gemini-2.5-flash"}`)))
+	require.NoError(t, err)
+	svc := NewGeminiMessagesCompatService(repo, nil, nil, nil, nil, nil, wire, nil, &config.Config{})
+	resp, err := svc.httpUpstream.Do(req, "", account.ID, 1)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	repo.heldModel = "gemini-2.5-flash"
+	_, err = svc.httpUpstream.DoWithTLS(req, "", account.ID, 1, nil)
+	require.ErrorIs(t, err, errAccountQualityHeld)
+	require.Equal(t, 1, calls)
+
+	// Standalone repositories without a hold store keep their original transport.
+	legacy := NewAntigravityGatewayService(qualityReaderMissing{}, nil, nil, nil, nil, wire, nil, nil)
+	resp, err = legacy.httpUpstream.Do(req, "", account.ID, 1)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, 2, calls)
+}
+
+func TestQualityManifestRefreshUsesCallerGroup(t *testing.T) {
+	a := newCodexModelsAPIKeyTestAccount("https://upstream.example")
+	repo := &qualityHTTPAccounts{account: a, heldGroup: 23}
+	var sends atomic.Int32
+	svc := qualityHTTPGateway(repo, qualityProbeWire(func(*http.Request, string, int64, int) (*http.Response, error) {
+		sends.Add(1)
+		return qualityProbeResponse(200, "application/json", `{"models":[{"slug":"gpt-5.4"}]}`), nil
+	}))
+	fetch := func(group int64) error {
+		ctx := WithHeaderOverrideRequestScope(context.Background(), 1, 3, &group)
+		_, err := svc.FetchCodexModelsManifest(ctx, a, "0.145.0", "")
+		return err
+	}
+	require.Error(t, fetch(23))
+	require.Zero(t, sends.Load())
+	require.NoError(t, fetch(24))
+	require.Equal(t, int32(1), sends.Load())
+}

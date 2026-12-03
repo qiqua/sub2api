@@ -93,6 +93,7 @@ func NewGeminiMessagesCompatService(
 	antigravityGatewayService *AntigravityGatewayService,
 	cfg *config.Config,
 ) *GeminiMessagesCompatService {
+	guard := gatewayQualityGuard(accountRepo)
 	return &GeminiMessagesCompatService{
 		accountRepo:               accountRepo,
 		groupRepo:                 groupRepo,
@@ -100,8 +101,8 @@ func NewGeminiMessagesCompatService(
 		schedulerSnapshot:         schedulerSnapshot,
 		tokenProvider:             tokenProvider,
 		rateLimitService:          rateLimitService,
-		qualityGuard:              &accountQualityRouteGuard{accountRepo},
-		httpUpstream:              qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
+		qualityGuard:              guard,
+		httpUpstream:              guard.wrap(httpUpstream),
 		antigravityGatewayService: antigravityGatewayService,
 		cfg:                       cfg,
 		responseHeaderFilter:      compileResponseHeaderFilter(cfg),

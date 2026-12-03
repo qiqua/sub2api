@@ -187,7 +187,7 @@ func NewAntigravityGatewayService(
 		accountRepo:       accountRepo,
 		tokenProvider:     tokenProvider,
 		rateLimitService:  rateLimitService,
-		httpUpstream:      qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
+		httpUpstream:      gatewayQualityGuard(accountRepo).wrap(httpUpstream),
 		settingService:    settingService,
 		cache:             cache,
 		schedulerSnapshot: schedulerSnapshot,
@@ -396,6 +396,7 @@ func (s *AntigravityGatewayService) TestConnection(ctx context.Context, account 
 
 // TestConnectionWithPrompt 测试 Antigravity 账号连接，支持为图片生成模型指定测试提示词。
 func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context, account *Account, modelID string, prompt string) (*TestConnectionResult, error) {
+	ctx = withQualityRouteGroup(ctx, nil)
 
 	// 获取 token
 	if s.tokenProvider == nil {

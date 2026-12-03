@@ -687,6 +687,7 @@ func (s *OpenAIGatewayService) ForwardImages(
 	parsed *OpenAIImagesRequest,
 	channelMappedModel string,
 ) (*OpenAIForwardResult, error) {
+	ctx = withQualityConsumerGroup(ctx, c)
 	if parsed == nil {
 		return nil, fmt.Errorf("parsed images request is required")
 	}

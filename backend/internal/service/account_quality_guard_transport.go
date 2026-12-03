@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
@@ -15,7 +16,29 @@ import (
 // Production gateways install this guard on their native transports as well as
 // non-HTTP dispatch. Each send consults the committed ownership rows.
 type accountQualityRouteGuard struct {
-	repo AccountRepository
+	reader AccountQualityHoldReader
+}
+
+// The server's Wire provider requires GatewayAccountRepository. Standalone
+// gateways can use repositories with no quality store; never install a guard
+// that cannot read holds, or bypass one because a read failed.
+func gatewayQualityGuard(repo AccountRepository) *accountQualityRouteGuard {
+	reader, ok := repo.(AccountQualityHoldReader)
+	if !ok {
+		return nil
+	}
+	// A typed nil is a configured but unavailable reader, not an opt-out.
+	if v := reflect.ValueOf(reader); v.Kind() == reflect.Pointer && v.IsNil() {
+		reader = nil
+	}
+	return &accountQualityRouteGuard{reader: reader}
+}
+
+func (g *accountQualityRouteGuard) wrap(upstream HTTPUpstream) HTTPUpstream {
+	if g == nil || upstream == nil {
+		return upstream
+	}
+	return qualityGuardedHTTP{upstream, g}
 }
 
 func (g *accountQualityRouteGuard) route(ctx context.Context, account *Account, groupID int64, finalModel string) error {
@@ -25,10 +48,10 @@ func (g *accountQualityRouteGuard) route(ctx context.Context, account *Account, 
 	if account == nil || ctx == nil || groupID < 0 {
 		return errAccountQualityHeld
 	}
-	if scoped, ok := qualityScopedGroup(ctx); ok && scoped != groupID {
+	if scoped, ok := qualityScopedGroup(ctx); !ok || scoped != groupID {
 		return errAccountQualityHeld
 	}
-	return checkAccountQuality(ctx, g.repo, account.ID, groupID, finalModel)
+	return checkAccountQuality(ctx, g.reader, account.ID, groupID, finalModel)
 }
 
 func (g *accountQualityRouteGuard) openAI(ctx context.Context, account *Account, groupID *int64, model string, compact bool) bool {
@@ -52,6 +75,11 @@ func withQualityRouteGroup(ctx context.Context, groupID *int64) context.Context 
 // Neither client fields nor the selected provider's group can supply this identity.
 func withQualityConsumerGroup(ctx context.Context, c *gin.Context) context.Context {
 	if c != nil {
+		if c.Request != nil {
+			if group, ok := qualityScopedGroup(c.Request.Context()); ok {
+				ctx = withQualityRouteGroup(ctx, &group)
+			}
+		}
 		if v, exists := c.Get("api_key"); exists {
 			if key, ok := v.(*APIKey); ok && key != nil {
 				return withQualityRouteGroup(ctx, key.GroupID)
@@ -87,8 +115,7 @@ func (g *accountQualityRouteGuard) request(req *http.Request, accountID int64) e
 	if g == nil {
 		return nil
 	}
-	reader, ok := g.repo.(AccountQualityHoldReader)
-	if !ok || req == nil || accountID <= 0 {
+	if g.reader == nil || req == nil || accountID <= 0 {
 		return errAccountQualityHeld
 	}
 	ctx := req.Context()
@@ -96,7 +123,7 @@ func (g *accountQualityRouteGuard) request(req *http.Request, accountID int64) e
 	if groupID < 0 {
 		return errAccountQualityHeld
 	}
-	held, err := reader.AccountQualityHeld(ctx, accountID, groupID, "")
+	held, err := g.reader.AccountQualityHeld(ctx, accountID, groupID, "")
 	if err != nil {
 		return errAccountQualityHeld
 	}
@@ -107,7 +134,7 @@ func (g *accountQualityRouteGuard) request(req *http.Request, accountID int64) e
 	if model == "" {
 		return errAccountQualityHeld
 	}
-	return checkAccountQuality(ctx, g.repo, accountID, groupID, model)
+	return checkAccountQuality(ctx, g.reader, accountID, groupID, model)
 }
 
 func qualityHTTPWireModel(req *http.Request) string {
@@ -153,7 +180,17 @@ func qualityHTTPWireModel(req *http.Request) string {
 	if err != nil || len(raw) > limit {
 		return ""
 	}
-	return qualityJSONModel(raw)
+	model := qualityJSONModel(raw)
+	if last == "cachedContents" {
+		// Gemini cache creation carries a resource name rather than the bare
+		// model ID used by holds (models/ID or .../publishers/google/models/ID).
+		prefix, id := splitLastPath(model)
+		if (prefix == "models" || strings.HasSuffix(prefix, "/publishers/google/models")) && IsSafeGeminiModelPathSegment(id) {
+			return id
+		}
+		return ""
+	}
+	return model
 }
 
 func splitLastPath(path string) (string, string) {
@@ -188,6 +225,18 @@ func qualityJSONModel(raw []byte) string {
 type qualityGuardedHTTP struct {
 	HTTPUpstream
 	guard *accountQualityRouteGuard
+}
+
+// Cache mutations and grant-bound tool phases pin the model outside the HTTP body.
+func doWithPinnedQualityModel(upstream HTTPUpstream, req *http.Request, proxy string, account *Account, model string) (*http.Response, error) {
+	if h, ok := upstream.(qualityGuardedHTTP); ok {
+		ctx := req.Context()
+		if err := h.guard.route(ctx, account, qualityRouteGroup(ctx), model); err != nil {
+			return nil, err
+		}
+		upstream = h.HTTPUpstream
+	}
+	return upstream.Do(req, proxy, account.ID, account.Concurrency)
 }
 
 func (h qualityGuardedHTTP) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {

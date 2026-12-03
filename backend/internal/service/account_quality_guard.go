@@ -11,15 +11,20 @@ type AccountQualityHoldReader interface {
 	AccountQualityHeld(ctx context.Context, accountID, groupID int64, finalModel string) (bool, error)
 }
 
+// GatewayAccountRepository is the account provider contract for the server graph.
+type GatewayAccountRepository interface {
+	AccountRepository
+	AccountQualityHoldReader
+}
+
 type AccountQualityProbeReader interface {
 	AccountQualityProbeAllowed(ctx context.Context, accountID, planID, runID int64, requestedModel, finalModel string) (bool, error)
 }
 
 var errAccountQualityHeld = errors.New("account route unavailable")
 
-func checkAccountQuality(ctx context.Context, repo AccountRepository, accountID, groupID int64, model string) error {
-	reader, ok := repo.(AccountQualityHoldReader)
-	if !ok || accountID <= 0 {
+func checkAccountQuality(ctx context.Context, reader AccountQualityHoldReader, accountID, groupID int64, model string) error {
+	if reader == nil || ctx == nil || accountID <= 0 || groupID < 0 {
 		return errAccountQualityHeld
 	}
 	held, err := reader.AccountQualityHeld(ctx, accountID, groupID, strings.TrimSpace(model))
@@ -27,18 +32,6 @@ func checkAccountQuality(ctx context.Context, repo AccountRepository, accountID,
 		return errAccountQualityHeld
 	}
 	return nil
-}
-
-func checkAccountQualityRoute(ctx context.Context, repo AccountRepository, account *Account, groupID int64, model string) error {
-	if account == nil {
-		return errAccountQualityHeld
-	}
-	if groupID == 0 {
-		if scope := headerOverrideScopeFromContext(ctx); scope != nil {
-			groupID = scope.groupID
-		}
-	}
-	return checkAccountQuality(ctx, repo, account.ID, groupID, model)
 }
 
 type accountQualityProbeRunKey struct{}
@@ -53,11 +46,15 @@ func qualityProbeRun(ctx context.Context) *AccountQualityRun {
 }
 
 func authorizeQualityProbe(ctx context.Context, repo AccountRepository, account *Account, model string, run *AccountQualityRun) error {
+	if ctx == nil || account == nil || account.ID <= 0 {
+		return errAccountQualityHeld
+	}
 	if run == nil {
 		if !account.Schedulable {
 			return errAccountQualityHeld
 		}
-		return checkAccountQuality(ctx, repo, account.ID, 0, model)
+		reader, _ := repo.(AccountQualityHoldReader)
+		return checkAccountQuality(ctx, reader, account.ID, 0, model)
 	}
 	reader, ok := repo.(AccountQualityProbeReader)
 	if !ok || run.AccountID != account.ID || run.ID <= 0 || run.PlanID <= 0 || model == "" {

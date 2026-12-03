@@ -555,6 +555,7 @@ func NewOpenAIGatewayService(
 	if cfg != nil {
 		SetCodexIdentityEnforcementEnabled(!cfg.Gateway.DisableCodexIdentityEnforcement)
 	}
+	guard := gatewayQualityGuard(accountRepo)
 	svc := &OpenAIGatewayService{
 		accountRepo:         accountRepo,
 		usageLogRepo:        usageLogRepo,
@@ -576,8 +577,8 @@ func NewOpenAIGatewayService(
 			nil,
 			"service.openai_gateway",
 		),
-		qualityGuard:          &accountQualityRouteGuard{accountRepo},
-		httpUpstream:          qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
+		qualityGuard:          guard,
+		httpUpstream:          guard.wrap(httpUpstream),
 		deferredService:       deferredService,
 		openAITokenProvider:   openAITokenProvider,
 		grokTokenProvider:     grokTokenProvider,

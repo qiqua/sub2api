@@ -59,6 +59,33 @@ func TestQualitySchedulerFinalCompactRemap(t *testing.T) {
 	}
 }
 
+func TestLegacyCompactSentinelRequiresOtherwiseEligibleAccount(t *testing.T) {
+	group := int64(708)
+	account := Account{ID: 32, GroupIDs: []int64{group}, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1,
+		Extra: map[string]any{"openai_compact_supported": false}}
+	held := false
+	repo := qualitySchedulerRepo{schedulerTestOpenAIAccountRepo{accounts: []Account{account}}, func(id, gid int64, model string) (bool, error) {
+		require.Equal(t, account.ID, id)
+		require.Equal(t, group, gid)
+		require.Equal(t, "gpt-5.4", model)
+		return held, nil
+	}}
+	resetOpenAIAdvancedSchedulerSettingCacheForTest()
+	t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+	svc := newQualityOpenAIScheduler(repo, schedulerTestConcurrencyCache{}, false)
+	svc.cfg.Gateway.Scheduling.LoadBatchEnabled = false
+	pick := func() error {
+		selection, _, err := svc.SelectAccountWithScheduler(context.Background(), &group, "", "", "gpt-5.4", nil, OpenAIUpstreamTransportAny, true)
+		require.Nil(t, selection)
+		return err
+	}
+	require.ErrorIs(t, pick(), ErrNoAvailableCompactAccounts)
+	held = true
+	err := pick()
+	require.ErrorIs(t, err, ErrNoAvailableAccounts)
+	require.NotErrorIs(t, err, ErrNoAvailableCompactAccounts)
+}
+
 func TestQualitySchedulerDeniesStaleIdentityAndReleasesSlot(t *testing.T) {
 	group := int64(704)
 	account := Account{ID: 12, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{group}}

@@ -83,7 +83,7 @@ func (b *excelBPSHeldBody) Read(p []byte) (int, error) {
 }
 func (b *excelBPSHeldBody) Close() error { defer b.release(); return b.ReadCloser.Close() }
 
-func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Account, grant ExcelRouteGrant, exit *BPSExit, target, contentType, accept string, body io.Reader) (*http.Response, error) {
+func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Account, grant ExcelRouteGrant, exit *BPSExit, model, target, contentType, accept string, body io.Reader) (*http.Response, error) {
 	if s.httpUpstream == nil || exit == nil || !excelBPSGrantBound(account, grant) {
 		return nil, &excelBPSStatusError{403, "basispoints_authorization_denied"}
 	}
@@ -96,7 +96,7 @@ func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Acco
 		return nil, err
 	}
 	hold := sync.OnceFunc(exit.HoldAttachment())
-	resp, err := s.httpUpstream.Do(req, exit.ProxyURL, account.ID, account.Concurrency)
+	resp, err := doWithPinnedQualityModel(s.httpUpstream, req, exit.ProxyURL, account, model)
 	if err != nil || resp == nil || resp.Body == nil {
 		hold()
 		if resp != nil && resp.Body != nil {
@@ -117,7 +117,7 @@ func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Acco
 }
 
 func (s *OpenAIGatewayService) sendExcelBPS(ctx context.Context, account *Account, grant ExcelRouteGrant, exit *BPSExit, model, target, contentType, accept string, body io.Reader) (*http.Response, error) {
-	resp, err := s.doExcelBPSHTTP(ctx, account, grant, exit, target, contentType, accept, body)
+	resp, err := s.doExcelBPSHTTP(ctx, account, grant, exit, model, target, contentType, accept, body)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +181,7 @@ func (s *OpenAIGatewayService) sendExcelBPS(ctx context.Context, account *Accoun
 // ProbeExcel runs one independent short generation on the claimed model. Use the
 // low-level transport so a probe rejection cannot trigger another 403 action.
 func (s *OpenAIGatewayService) ProbeExcel(ctx context.Context, account *Account, grant ExcelRouteGrant, model string) error {
+	ctx = withQualityRouteGroup(ctx, nil)
 	if !excelBPSGrantBound(account, grant) || !ExcelProbeModelSupported(account, model) {
 		return ErrExcelRejected
 	}
@@ -200,7 +201,7 @@ func (s *OpenAIGatewayService) ProbeExcel(ctx context.Context, account *Account,
 	if err != nil {
 		return ErrExcelUnavailable
 	}
-	resp, err := s.doExcelBPSHTTP(ctx, account, grant, exit, basispoints.ResponsesURL, "application/json", "text/event-stream", bytes.NewReader(wire))
+	resp, err := s.doExcelBPSHTTP(ctx, account, grant, exit, model, basispoints.ResponsesURL, "application/json", "text/event-stream", bytes.NewReader(wire))
 	if err != nil {
 		return err
 	}

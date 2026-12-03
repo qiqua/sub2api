@@ -713,6 +713,9 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
 		return 0, nil, "", nil
 	}
+	if account.ID != accountID || !s.qualityGuard.openAI(withQualityRouteGroup(ctx, groupID), account, groupID, requestedModel, requireCompact) {
+		return 0, nil, "", nil
+	}
 	return accountID, account, responseID, store
 }
 

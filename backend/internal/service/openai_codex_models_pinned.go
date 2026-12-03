@@ -174,6 +174,7 @@ func (s *OpenAIGatewayService) fetchPinnedOpenAIModels(ctx context.Context, grou
 	if s == nil || s.accountRepo == nil || group == nil {
 		return nil, ErrNoPinnedCodexModelsAccounts
 	}
+	ctx = withQualityRouteGroup(ctx, &group.ID)
 	cfg := group.CodexModelsManifestConfig
 	if group.Platform != PlatformOpenAI || !cfg.Enabled || len(cfg.AccountIDs) == 0 {
 		return nil, ErrNoPinnedCodexModelsAccounts

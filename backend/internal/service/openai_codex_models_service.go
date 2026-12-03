@@ -2006,7 +2006,7 @@ func (s *OpenAIGatewayService) fetchCachedOpenAIModels(ctx context.Context, requ
 	if state == openAIModelsCacheFresh {
 		return openAIModelsResponseForClient(manifest, ifNoneMatch), nil
 	}
-	resultCh := s.refreshCachedOpenAIModels(cacheKey, request, fetch)
+	resultCh := s.refreshCachedOpenAIModels(cacheKey, qualityRouteGroup(ctx), fetch)
 	if state == openAIModelsCacheStale {
 		return openAIModelsResponseForClient(manifest, ifNoneMatch), nil
 	}
@@ -2025,14 +2025,15 @@ func (s *OpenAIGatewayService) fetchCachedOpenAIModels(ctx context.Context, requ
 	}
 }
 
-func (s *OpenAIGatewayService) refreshCachedOpenAIModels(cacheKey string, request openAIModelsRequest, fetch func(ctx context.Context, ifNoneMatch string) (*OpenAIModelsResponse, error)) <-chan singleflight.Result {
+func (s *OpenAIGatewayService) refreshCachedOpenAIModels(cacheKey string, groupID int64, fetch func(ctx context.Context, ifNoneMatch string) (*OpenAIModelsResponse, error)) <-chan singleflight.Result {
 	return s.openAIModelsCache.refresh.DoChan(cacheKey, func() (any, error) {
 		cached, state := s.openAIModelsCache.get(cacheKey, time.Now())
 		// 调用方读缓存之后、进入 singleflight 之前，上一轮刷新可能已写入新鲜结果：直接复用，不重复请求上游。
 		if state == openAIModelsCacheFresh {
 			return cached, nil
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), codexModelsManifestRequestTimeout)
+		// A shared refresh outlives its caller, but not its routing authority.
+		ctx, cancel := context.WithTimeout(withQualityRouteGroup(context.Background(), &groupID), codexModelsManifestRequestTimeout)
 		defer cancel()
 		ifNoneMatch := ""
 		if cached != nil {
@@ -2081,6 +2082,9 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 	} else {
 		handled := false
 		if s.pluginManager != nil {
+			if err := s.qualityGuard.request(req, request.accountID); err != nil {
+				return nil, err
+			}
 			resp, handled, err = s.pluginManager.RoundTripOpenAIOAuth(reqCtx, req, request.proxyURL, request.credentialAccount)
 		}
 		if !handled {
@@ -2091,6 +2095,9 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 			})
 			if clientErr != nil {
 				return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_PROXY_INVALID", "invalid proxy configuration: %v", clientErr)
+			}
+			if err := s.qualityGuard.request(req, request.accountID); err != nil {
+				return nil, err
 			}
 			resp, err = client.Do(req)
 		}

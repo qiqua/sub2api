@@ -948,6 +948,7 @@ func NewGatewayService(
 ) *GatewayService {
 	userGroupRateTTL := resolveUserGroupRateCacheTTL(cfg)
 	modelsListTTL := resolveModelsListCacheTTL(cfg)
+	guard := gatewayQualityGuard(accountRepo)
 
 	svc := &GatewayService{
 		accountRepo:           accountRepo,
@@ -966,8 +967,8 @@ func NewGatewayService(
 		rateLimitService:      rateLimitService,
 		billingCacheService:   billingCacheService,
 		identityService:       identityService,
-		qualityGuard:          &accountQualityRouteGuard{accountRepo},
-		httpUpstream:          qualityGuardedHTTP{httpUpstream, &accountQualityRouteGuard{accountRepo}},
+		qualityGuard:          guard,
+		httpUpstream:          guard.wrap(httpUpstream),
 		deferredService:       deferredService,
 		claudeTokenProvider:   claudeTokenProvider,
 		sessionLimitCache:     sessionLimitCache,

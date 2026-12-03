@@ -387,6 +387,18 @@ func isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx context.Context
 }
 
 func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Context, account *Account, platform string, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability) string {
+	if reason := openAIEligibilityBeforeCompactTier(ctx, account, platform, requestedModel, requireCompact, requiredCapability); reason != "" {
+		return reason
+	}
+	if requireCompact && openAICompactSupportTier(account) == 0 {
+		return "compact_unsupported"
+	}
+	return ""
+}
+
+// Tier zero is classified separately by legacy selection, but the compact wire
+// model still determines retirement, channel restrictions and quality holds.
+func openAIEligibilityBeforeCompactTier(ctx context.Context, account *Account, platform, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability) string {
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	if account == nil {
 		return "account_nil"
@@ -449,9 +461,6 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 			slog.Debug("grok_media_account_ineligible", "account_id", account.ID, "reason", reason)
 		}
 		return "capability_mismatch"
-	}
-	if requireCompact && openAICompactSupportTier(account) == 0 {
-		return "compact_unsupported"
 	}
 	if vetoed, reason := openAIImageSizeVetoReason(ctx, account); vetoed {
 		return reason
@@ -1683,7 +1692,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDB(ctx context.Co
 
 func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBWithRuntimeBlockPolicy(ctx context.Context, account *Account, groupID *int64, platform string, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability, allowRuntimeBlocked bool) *Account {
 	latest := s.recheckSelectedOpenAIAccountFromDBBeforeProfitWithRuntimeBlockPolicy(ctx, account, groupID, platform, requestedModel, requireCompact, requiredCapability, allowRuntimeBlocked)
-	if latest == nil {
+	if latest == nil || (requireCompact && openAICompactSupportTier(latest) == 0) {
 		return nil
 	}
 	if vetoed, _ := openAIProfitControlVetoReason(ctx, latest); vetoed {
@@ -1701,7 +1710,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfitWit
 		if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !account.IsPrivacySet() {
 			return nil
 		}
-		if !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, account, platform, requestedModel, requireCompact, requiredCapability) {
+		if openAIEligibilityBeforeCompactTier(ctx, account, platform, requestedModel, requireCompact, requiredCapability) != "" {
 			return nil
 		}
 		if s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, account) {
@@ -1732,7 +1741,7 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfitWit
 	if s.openAIGroupRequiresPrivacySet(ctx, groupID) && !latest.IsPrivacySet() {
 		return nil
 	}
-	if !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx, latest, platform, requestedModel, requireCompact, requiredCapability) {
+	if openAIEligibilityBeforeCompactTier(ctx, latest, platform, requestedModel, requireCompact, requiredCapability) != "" {
 		return nil
 	}
 	if !parentHealthyForShadow(latest, s.parentAccountLookup(ctx)) {

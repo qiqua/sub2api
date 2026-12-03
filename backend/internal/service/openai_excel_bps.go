@@ -121,7 +121,10 @@ func (s *OpenAIGatewayService) tryExcelBPS(ctx context.Context, c *gin.Context, 
 	if openAIFirstOutputAttemptIndex(c) > 0 {
 		return fail(403, "basispoints_cross_route_retry_forbidden")
 	}
-	if err := checkAccountQualityRoute(ctx, s.accountRepo, account, getOpenAIGroupIDFromContext(c), model); err != nil {
+	ctx = withQualityConsumerGroup(ctx, c)
+	groupID := qualityRouteGroup(ctx)
+	reader, _ := s.accountRepo.(AccountQualityHoldReader)
+	if err := checkAccountQuality(ctx, reader, account.ID, groupID, model); err != nil {
 		return fail(403, "basispoints_account_route_denied")
 	}
 	ctx = WithBPSExitSession(ctx, getAPIKeyIDFromContext(c), excelBPSInputScope(c, account, body))
@@ -186,7 +189,6 @@ func (s *OpenAIGatewayService) tryExcelBPS(ctx context.Context, c *gin.Context, 
 	}
 	SetOpsUpstreamModel(c, model)
 	SetActualOpenAIUpstreamEndpoint(c, excelBPSResponsesPath)
-	groupID := getOpenAIGroupIDFromContext(c)
 	send := func(sendCtx context.Context, target, contentType, accept string, data io.Reader, dispatchModel string) (*http.Response, error) {
 		if err := sendCtx.Err(); err != nil {
 			return nil, err
@@ -197,7 +199,7 @@ func (s *OpenAIGatewayService) tryExcelBPS(ctx context.Context, c *gin.Context, 
 		if target == basispoints.SearchURL && !search || target == basispoints.AttachmentsURL && !images {
 			return nil, &excelBPSStatusError{403, "basispoints_capability_denied"}
 		}
-		if err := checkAccountQualityRoute(sendCtx, s.accountRepo, account, groupID, model); err != nil {
+		if qualityRouteGroup(sendCtx) != groupID || checkAccountQuality(sendCtx, reader, account.ID, groupID, model) != nil {
 			return nil, &excelBPSStatusError{403, "basispoints_account_route_denied"}
 		}
 		// Recheck the request's grant and capability before each billable phase.
@@ -219,7 +221,7 @@ func (s *OpenAIGatewayService) tryExcelBPS(ctx context.Context, c *gin.Context, 
 		if err := sendCtx.Err(); err != nil {
 			return nil, err
 		}
-		return s.sendExcelBPS(sendCtx, account, *grant, exit, dispatchModel, target, contentType, accept, data)
+		return s.sendExcelBPS(sendCtx, account, *grant, exit, model, target, contentType, accept, data)
 	}
 	wire, bridge, err := prepareExcelBPS(ctx, c, account, body, model, compact, send)
 	if err != nil {

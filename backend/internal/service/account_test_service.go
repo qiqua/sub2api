@@ -184,7 +184,7 @@ func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, accou
 	if s == nil || s.openaiGatewayService == nil {
 		return nil, errors.New("OpenAI model discovery service is unavailable")
 	}
-	response, err := s.openaiGatewayService.FetchOpenAIModelsList(ctx, account)
+	response, err := s.openaiGatewayService.FetchOpenAIModelsList(withQualityRouteGroup(ctx, nil), account)
 	if err != nil {
 		return nil, err
 	}
