@@ -89,3 +89,17 @@ func TestNormalizeCodexModelsManifestConfigKeepsHiddenAutoModesSwitch(t *testing
 	got = normalizeCodexModelsManifestConfig(PlatformAnthropic, GroupCodexModelsManifestConfig{KeepHiddenAutoModes: true})
 	require.False(t, got.KeepHiddenAutoModes, "non-OpenAI groups persist a zero config")
 }
+
+func TestRestrictRoutedCodexModelsHonorsPrimaryHiddenModePolicy(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		primary := keepHiddenAutoModesGroup(1, keep)
+		primary.ModelAllowlist = GroupModelAllowlist{Enabled: true, Models: []string{"gpt-visible", "codex-auto-*"}}
+		manifest := &OpenAIModelsResponse{Body: []byte(`{"models":[{"slug":"gpt-visible"},{"slug":"codex-auto-review","visibility":"hide"},{"slug":"denied"}]}`)}
+		require.NoError(t, RestrictRoutedCodexModelsManifest(manifest, primary, ""))
+		want := []string{"gpt-visible"}
+		if keep {
+			want = append(want, "codex-auto-review")
+		}
+		require.Equal(t, want, codexManifestModelSlugs(t, manifest.Body))
+	}
+}

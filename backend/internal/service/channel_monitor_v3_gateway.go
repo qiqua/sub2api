@@ -98,7 +98,7 @@ func (r *channelMonitorV3Gateway) RunProbe(ctx context.Context, groupID int64, m
 	} else {
 		account, veto, _ = r.gateway.GatewayProfitControlVetoLatest(ctx, account)
 	}
-	if veto || !openAIStickyAccountMatchesGroup(account, &groupID) {
+	if veto || !account.matchesSchedulingGroup(&groupID) {
 		return "", 0, nil, ErrNoAvailableAccounts
 	}
 	return r.complete(ctx, account, forwardModel, prompt, effort)

@@ -234,8 +234,8 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 }
 
 // RestrictRoutedCodexModelsManifest applies the primary group's permissions to the selected group's final manifest.
-func RestrictRoutedCodexModelsManifest(manifest *OpenAIModelsResponse, allowlist GroupModelAllowlist, ifNoneMatch string) error {
-	body, _, err := mergeConfiguredCodexModelsManifest(manifest.Body, nil, allowlist.Models, allowlist.Enabled)
+func RestrictRoutedCodexModelsManifest(manifest *OpenAIModelsResponse, primary *Group, ifNoneMatch string) error {
+	body, _, err := mergeConfiguredCodexModelsManifest(manifest.Body, nil, primary.ModelAllowlist.Models, primary.ModelAllowlistEnabled(), primary.CodexModelsManifestConfig.KeepHiddenAutoModes)
 	if err != nil {
 		return err
 	}

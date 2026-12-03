@@ -15,9 +15,14 @@ import (
 
 const autoRoutePrimaryGroupKey = "api_key_auto_route_primary_group"
 
-func autoRoutePrimaryModelAllowlist(c *gin.Context) service.GroupModelAllowlist {
+func autoRoutePrimaryGroup(c *gin.Context) *service.Group {
 	value, _ := c.Get(autoRoutePrimaryGroupKey)
-	if primary, ok := value.(*service.Group); ok && primary != nil {
+	primary, _ := value.(*service.Group)
+	return primary
+}
+
+func autoRoutePrimaryModelAllowlist(c *gin.Context) service.GroupModelAllowlist {
+	if primary := autoRoutePrimaryGroup(c); primary != nil {
 		return primary.ModelAllowlist
 	}
 	return service.GroupModelAllowlist{}

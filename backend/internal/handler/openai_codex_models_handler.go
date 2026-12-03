@@ -39,17 +39,17 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 	}
 
 	ifNoneMatch := c.GetHeader("If-None-Match")
-	primaryAllowlist := autoRoutePrimaryModelAllowlist(c)
+	primary := autoRoutePrimaryGroup(c)
 	writeManifest := func(manifest *service.OpenAIModelsResponse) {
-		if primaryAllowlist.Enabled {
-			if err := service.RestrictRoutedCodexModelsManifest(manifest, primaryAllowlist, c.GetHeader("If-None-Match")); err != nil {
+		if primary.ModelAllowlistEnabled() {
+			if err := service.RestrictRoutedCodexModelsManifest(manifest, primary, c.GetHeader("If-None-Match")); err != nil {
 				h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to filter Codex models manifest")
 				return
 			}
 		}
 		h.writeCodexModelsResponse(c, apiKey.Group, manifest)
 	}
-	if primaryAllowlist.Enabled {
+	if primary.ModelAllowlistEnabled() {
 		// Match the ETag only after applying both groups' listing restrictions.
 		ifNoneMatch = ""
 	}
