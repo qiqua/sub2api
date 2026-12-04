@@ -31,6 +31,42 @@ func excelTestGrant() service.ExcelGrantRow {
 	return service.ExcelGrantRow{State: "ready", Ciphertext: "sealed envelope", AccountID: "workspace", UserID: "user", ExpiresAt: time.Now().Add(time.Hour)}
 }
 
+func TestAccountEpochsWithLegacyExtra(t *testing.T) {
+	id := excelTestAccount(t)
+	tx, err := integrationDB.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+
+	var quality, excel int64
+	require.NoError(t, tx.QueryRow(`SELECT quality_config_epoch, excel_config_epoch FROM accounts WHERE id=$1`, id).Scan(&quality, &excel))
+	for _, step := range []struct {
+		extra        string
+		qualityDelta int64
+		excelChanged bool
+	}{
+		{`"legacy"`, 1, true}, // Removes the fixture's Excel options.
+		{`"legacy"`, 0, false},
+		{`[{"openai_excel_bps":true}]`, 1, false},
+		{`null`, 1, false},
+		{`{"quota_used":1}`, 1, false},
+		{`{"quota_used":2}`, 0, false},
+		{`{"quota_used":2,"openai_excel_bps":true}`, 0, true},
+		{`{"openai_excel_bps":true,"privacy_mode":"private"}`, 1, true},
+	} {
+		var nextQuality, nextExcel int64
+		err := tx.QueryRow(`UPDATE accounts SET extra=$2::jsonb WHERE id=$1
+			RETURNING quality_config_epoch, excel_config_epoch`, id, step.extra).Scan(&nextQuality, &nextExcel)
+		require.NoError(t, err, "extra=%s", step.extra)
+		require.Equal(t, quality+step.qualityDelta, nextQuality, "quality epoch for extra=%s", step.extra)
+		if step.excelChanged {
+			require.Greater(t, nextExcel, excel, "Excel epoch for extra=%s", step.extra)
+		} else {
+			require.Equal(t, excel, nextExcel, "Excel epoch for extra=%s", step.extra)
+		}
+		quality, excel = nextQuality, nextExcel
+	}
+}
+
 func TestExcelAuthorizationCASAndPending(t *testing.T) {
 	ctx := context.Background()
 	id := excelTestAccount(t)
