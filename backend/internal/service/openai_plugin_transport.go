@@ -1,6 +1,9 @@
 package service
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+)
 
 func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 	s.pluginManager = manager
@@ -34,7 +37,11 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	account *Account,
 	useTLSFallback bool,
 ) (*http.Response, error) {
-	if s.pluginManager != nil {
+	if manualChallengeFromContext(request.Context()) != nil {
+		if s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account) {
+			return nil, errors.New("the enabled OpenAI OAuth plugin cannot pin the selected account for a challenge")
+		}
+	} else if s.pluginManager != nil {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
 			return response, err
