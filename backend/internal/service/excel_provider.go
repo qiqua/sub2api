@@ -24,8 +24,8 @@ const (
 )
 
 var (
-	errExcelUnavailable = errors.New("Excel OAuth provider unavailable")
-	errExcelGrant       = errors.New("Excel OAuth grant could not be verified")
+	errExcelUnavailable = errors.New("cannot use Excel OAuth provider")
+	errExcelGrant       = errors.New("cannot verify Excel OAuth grant")
 	excelPKCEVerifier   = regexp.MustCompile(`^[a-zA-Z0-9._~-]{43,128}$`)
 )
 

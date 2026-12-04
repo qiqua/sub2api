@@ -1008,7 +1008,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							continue
 						}
 					}
-					if !h.gatewayService.HasOpenAICompatibleFailoverCandidate(c.Request.Context(), apiKey.GroupID, requestPlatform, account.ID, failedAccountIDs) {
+					// A local compatibility rejection can go straight to the scheduler with this account excluded.
+					if failoverErr.Stage != service.GatewayFailureStageRequestCompatibility && !h.gatewayService.HasOpenAICompatibleFailoverCandidate(c.Request.Context(), apiKey.GroupID, requestPlatform, account.ID, failedAccountIDs) {
 						reqLog.Warn("openai.single_account_failover_exhausted",
 							zap.Int64("account_id", account.ID),
 							zap.Int("upstream_status", failoverErr.StatusCode),

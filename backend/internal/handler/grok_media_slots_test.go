@@ -28,6 +28,7 @@ type grokMediaSlotsCache struct {
 	mu                                             sync.Mutex
 	accounts                                       map[string]int64
 	users                                          map[string]int64
+	accountAttempts                                int
 	acquired, released, userAcquired, userReleased int
 	waiting, denied                                int
 	full                                           bool
@@ -40,6 +41,7 @@ type grokMediaSlotsCache struct {
 func (s *grokMediaSlotsCache) AcquireAccountSlot(_ context.Context, id int64, _ int, request string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.accountAttempts++
 	if s.full || s.denied > 0 {
 		if s.denied > 0 {
 			s.denied--
@@ -288,12 +290,12 @@ func grokMediaSlotContext(ctx context.Context, generation bool) (*gin.Context, *
 }
 
 func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
-	for _, scenario := range []string{"normal", "mismatch acquired", "mismatch wait", "full", "queue full", "cancel while waiting", "wait then acquired", "upstream error", "cancel", "panic"} {
+	for _, scenario := range []string{"normal", "mismatch free", "mismatch full", "full", "queue full", "cancel while waiting", "wait then acquired", "upstream error", "cancel", "panic"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, slots, bindings, upstream := newGrokMediaSlotHandler(t, false, strings.HasPrefix(scenario, "mismatch"))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			if scenario == "full" || scenario == "mismatch wait" || scenario == "queue full" || scenario == "cancel while waiting" {
+			if scenario == "full" || scenario == "mismatch full" || scenario == "queue full" || scenario == "cancel while waiting" {
 				slots.full = true
 			}
 			if scenario == "queue full" {
@@ -334,8 +336,8 @@ func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 				}
 			}
 			require.Zero(t, bindings.writes, "lookups must preserve owner and TTL")
-			if scenario == "mismatch acquired" {
-				require.Equal(t, 20, slots.released)
+			if strings.HasPrefix(scenario, "mismatch") {
+				require.Zero(t, slots.accountAttempts, "reject a mismatched owner before attempting an account slot")
 			}
 			if slots.full {
 				require.Zero(t, slots.released)
