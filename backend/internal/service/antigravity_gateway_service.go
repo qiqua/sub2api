@@ -478,7 +478,7 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 
 	if manualChallengeFromContext(ctx) != nil {
 		if result.resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("Antigravity challenge returned HTTP %d", result.resp.StatusCode)
+			return nil, fmt.Errorf("challenge returned HTTP %d from Antigravity", result.resp.StatusCode)
 		}
 		var text strings.Builder
 		const limit = 2 << 20
@@ -512,12 +512,6 @@ func testConnectionHandleError(
 		"%s test_handle_error status=%d model=%s account=%d body=%s",
 		prefix, statusCode, requestedModel, account.ID, truncateForLog(body, 200))
 	return nil
-}
-
-// buildGeminiTestRequestWithPrompt 构建 Gemini 格式测试请求
-// 文本模型使用最小 token 消耗：输入 "." + maxOutputTokens: 1；图片模型使用图片生成配置
-func (s *AntigravityGatewayService) buildGeminiTestRequestWithPrompt(projectID, model, prompt string) ([]byte, error) {
-	return s.buildGeminiProbeRequest(projectID, model, prompt, antigravityTestMaxOutputTokens)
 }
 
 func (s *AntigravityGatewayService) buildGeminiProbeRequest(projectID, model, prompt string, maxTokens int) ([]byte, error) {
@@ -577,12 +571,6 @@ func (s *AntigravityGatewayService) buildGeminiProbeRequest(projectID, model, pr
 	}
 	payloadBytes, _ := json.Marshal(payload)
 	return s.wrapV1InternalRequest(projectID, model, payloadBytes)
-}
-
-// buildClaudeTestRequest 构建 Claude 格式测试请求并转换为 Gemini 格式
-// 与其他平台一致：发送管理员输入的提示词（默认 "hi"），留出足够的输出 token 以便模型回答。
-func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedModel, prompt string) ([]byte, error) {
-	return s.buildClaudeProbeRequest(projectID, mappedModel, prompt, antigravityTestMaxOutputTokens)
 }
 
 func (s *AntigravityGatewayService) buildClaudeProbeRequest(projectID, mappedModel, prompt string, maxTokens int) ([]byte, error) {
