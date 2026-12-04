@@ -77,7 +77,13 @@ function mountModal(account: Record<string, unknown> = {
     global: {
       stubs: {
         BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
-        Select: { template: '<div class="select-stub"></div>' },
+        Select: {
+          props: ['modelValue', 'options', 'valueKey', 'labelKey'],
+          emits: ['update:modelValue'],
+          template: `<select :value="modelValue" @change="$emit('update:modelValue', $event.target.value)">
+            <option v-for="option in options" :key="option[valueKey || 'value']" :disabled="option.disabled"
+              :value="option[valueKey || 'value']">{{ option[labelKey || 'label'] }}</option></select>`
+        },
         TextArea: {
           props: ['modelValue'],
           emits: ['update:modelValue'],
@@ -207,9 +213,8 @@ describe('AccountTestModal', () => {
     await wrapper.setProps({ show: true })
     await flushPromises()
 
-    ;(wrapper.vm as any).selectedModelId = 'gpt-5.4'
-    ;(wrapper.vm as any).testMode = 'compact'
-    await (wrapper.vm as any).startTest()
+    await wrapper.get('select[id$="-mode"]').setValue('compact')
+    await wrapper.get('button:last-child').trigger('click')
     await flushPromises()
 
     expect(global.fetch).toHaveBeenCalledTimes(1)
@@ -241,16 +246,9 @@ describe('AccountTestModal', () => {
     await wrapper.setProps({ show: true })
     await flushPromises()
 
-    const vm = wrapper.vm as unknown as {
-      selectedModelId: string
-      pelicanTestMode: string
-      testPrompt: string
-      startTest: () => Promise<void>
-    }
-    vm.selectedModelId = 'claude-sonnet-4-6'
-    vm.pelicanTestMode = 'pelican'
-    vm.testPrompt = 'draw the custom pelican animation'
-    await vm.startTest()
+    await wrapper.get('select[id$="-mode"]').setValue('pelican')
+    await wrapper.get('textarea[id$="-prompt"]').setValue('draw the custom pelican animation')
+    await wrapper.get('button:last-child').trigger('click')
     await flushPromises()
 
     const fetchCall = vi.mocked(global.fetch).mock.calls[0]
@@ -266,4 +264,136 @@ describe('AccountTestModal', () => {
     })
   })
 
+  it.each(['openai', 'anthropic', 'kimi', 'deepseek', 'minimax', 'zhipu', 'gemini', 'antigravity', 'grok', 'opencode_go', 'command_code', 'cline', 'custom-provider'])(
+    'sends both manual modes from the %s controls and clears stale answers', async platform => {
+      getAvailableModels.mockResolvedValue(['gpt-image-1', 'chat-a', 'chat-b'].map(id => ({ id, display_name: id })))
+      vi.mocked(global.fetch).mockImplementation(async () => createStreamResponse([
+        'data: {"type":"content","text":"<svg>source</svg>"}\n',
+        'data: {"type":"test_complete","success":true}\n'
+      ]))
+      const wrapper = mountModal({ id: 8, name: platform, platform, type: 'apikey' })
+      await wrapper.setProps({ show: true })
+      await flushPromises()
+      const mode = wrapper.get('select[id$="-mode"]')
+      await mode.setValue('tihu')
+      const model = wrapper.get('select[id$="-model"]')
+      expect(model.find('option[value="gpt-image-1"]').exists()).toBe(false)
+      const answer = wrapper.get('textarea[id$="-answer"]')
+      expect((answer.element as HTMLTextAreaElement).value).toBe('17')
+      await answer.setValue('  24 ')
+      await wrapper.get('textarea[id$="-prompt"]').setValue('  6 × 4? ')
+      const run = wrapper.get('button:last-child')
+      await run.trigger('click')
+      await flushPromises()
+      expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body))).toEqual({
+        mode: 'tihu', model_id: 'chat-a', prompt: '6 × 4?', expected_answer: '24'
+      })
+      expect(wrapper.text()).toContain('<svg>source</svg>')
+      expect(wrapper.find('svg').exists()).toBe(false)
+      await model.setValue('chat-b')
+      expect(wrapper.text()).not.toContain('<svg>source</svg>')
+      expect((answer.element as HTMLTextAreaElement).value.trim()).toBe('24')
+      expect((wrapper.get('textarea[id$="-prompt"]').element as HTMLTextAreaElement).value.trim()).toBe('6 × 4?')
+      await mode.setValue('pelican')
+      expect(wrapper.find('textarea[id$="-answer"]').exists()).toBe(false)
+      await wrapper.get('textarea[id$="-prompt"]').setValue('Return SVG')
+      await run.trigger('click')
+      await flushPromises()
+      expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[1][1]?.body))).toEqual({
+        mode: 'pelican', model_id: 'chat-b', prompt: 'Return SVG'
+      })
+    }
+  )
+
+  it('disables both manual modes on a media-only catalog and keeps Grok image tests available', async () => {
+    getAvailableModels.mockResolvedValue([{ id: 'grok-imagine-image', display_name: 'Image' }])
+    const wrapper = mountModal({ id: 9, name: 'Grok', platform: 'grok', type: 'oauth' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const mode = wrapper.get('select[id$="-mode"]')
+    for (const value of ['tihu', 'pelican']) expect(mode.get(`option[value="${value}"]`).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('admin.accounts.manual.onlyMedia')
+    await mode.setValue('image')
+    await wrapper.get('textarea').setValue('draw a bird')
+    await wrapper.get('button:last-child').trigger('click')
+    expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body))).toEqual({
+      model_id: 'grok-imagine-image', mode: 'image', prompt: 'draw a bird'
+    })
+  })
+
+  it('requires a valid TypeSafe choice set and blocks generation for the classifier', async () => {
+    getAvailableModels.mockResolvedValue([{ id: 'jev-latest', display_name: 'Jev' }])
+    const wrapper = mountModal({ id: 10, name: 'Jev', platform: 'typesafe', type: 'apikey' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const mode = wrapper.get('select[id$="-mode"]')
+    const run = wrapper.get('button:last-child')
+    await mode.setValue('tihu')
+    const choices = wrapper.get('textarea[id$="-choices"]')
+    for (const invalid of ['17', '17\n17', '14\n19', `17\n${'糖'.repeat(43)}`, Array.from({ length: 33 }, (_, i) => i).join('\n')]) {
+      await choices.setValue(invalid)
+      expect(run.attributes('disabled')).toBeDefined()
+    }
+    await choices.setValue('17\n 19')
+    await run.trigger('click')
+    await flushPromises()
+    expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[0][1]?.body))).toMatchObject({
+      model_id: 'jev-latest', mode: 'tihu', expected_answer: '17', answer_choices: ['17', '19']
+    })
+    await mode.setValue('pelican')
+    expect(wrapper.text()).toContain('admin.accounts.manual.classifier')
+    expect(run.attributes('disabled')).toBeDefined()
+  })
+
+  it('validates UTF-8 byte boundaries and requires a reference for an edited question', async () => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    await wrapper.get('select[id$="-mode"]').setValue('tihu')
+    const prompt = wrapper.get('textarea[id$="-prompt"]')
+    const answer = wrapper.get('textarea[id$="-answer"]')
+    const run = wrapper.get('button:last-child')
+    await prompt.setValue('糖'.repeat(5462))
+    expect(run.attributes('disabled')).toBeDefined()
+    await prompt.setValue('糖'.repeat(5461) + 'a')
+    await answer.setValue(' ')
+    expect(run.attributes('disabled')).toBeDefined()
+    await answer.setValue('糖'.repeat(342))
+    expect(run.attributes('disabled')).toBeDefined()
+    await answer.setValue('糖'.repeat(341) + 'a')
+    expect(run.attributes('disabled')).toBeUndefined()
+  })
+
+  it('ignores a previous account catalog that finishes after the account changes', async () => {
+    const oldCatalog = new EventTarget()
+    getAvailableModels.mockImplementationOnce(() => new Promise(resolve => {
+      oldCatalog.addEventListener('ready', () => resolve([{ id: 'gemini-2.5-flash-image', display_name: 'Old model' }]), { once: true })
+    }))
+    getAvailableModels.mockResolvedValueOnce([{ id: 'jev-latest', display_name: 'Jev' }])
+    const wrapper = mountModal()
+    await wrapper.setProps({ show: true })
+    await wrapper.setProps({ account: { ...wrapper.props('account')!, id: 33, platform: 'typesafe' } })
+    await flushPromises()
+    oldCatalog.dispatchEvent(new Event('ready'))
+    await flushPromises()
+    const model = wrapper.get('select[id$="-model"]')
+    expect((model.element as HTMLSelectElement).value).toBe('jev-latest')
+    expect(model.text()).not.toContain('Old model')
+  })
+
+  it.each([
+    [['data: {"type":"error","error":"reference mismatch"}\n', 'data: {"type":"test_complete","success":true}\n'], 'reference mismatch'],
+    [[], 'admin.accounts.manual.incomplete']
+  ] as const)('reports a failed or incomplete stream and preserves its content', async (events, error) => {
+    vi.mocked(global.fetch).mockResolvedValue(createStreamResponse(['data: {"type":"content","text":"18"}\n', ...events]))
+    const wrapper = mountModal()
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    await wrapper.get('select[id$="-mode"]').setValue('tihu')
+    await wrapper.get('button:last-child').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(error)
+    expect(wrapper.text()).toContain('18')
+    expect(wrapper.text()).not.toContain('admin.accounts.manual.passed')
+  })
 })

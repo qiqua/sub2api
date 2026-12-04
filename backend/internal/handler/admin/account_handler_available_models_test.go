@@ -604,3 +604,32 @@ func TestAccountHandlerGetAvailableModels_TypeSafeOnlyReturnsJev(t *testing.T) {
 		require.Equal(t, "jev-latest", resp.Data[0].ID)
 	}
 }
+
+func TestProviderTestModelCatalogScopesDefaultAndMappedModels(t *testing.T) {
+	for _, platform := range []string{service.PlatformDeepseek, service.PlatformKimi, service.PlatformZhipu, service.PlatformMiniMax, service.PlatformCline, service.PlatformCommandCode, service.PlatformOpenCodeGo} {
+		t.Run(platform, func(t *testing.T) {
+			svc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{ID: 46, Platform: platform, Type: service.AccountTypeAPIKey}}
+			router := setupAvailableModelsRouter(svc)
+			list := func() []string {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/46/models", nil))
+				require.Equal(t, http.StatusOK, rec.Code)
+				var resp struct{ Data []struct{ ID string } }
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				ids := make([]string, 0, len(resp.Data))
+				for _, m := range resp.Data {
+					ids = append(ids, m.ID)
+				}
+				return ids
+			}
+			ids := list()
+			require.NotEmpty(t, ids)
+			for _, id := range ids {
+				require.NotContains(t, id, "claude-sonnet", "foreign Claude fallback for %s", platform)
+			}
+			svc.account.Credentials = map[string]any{"model_mapping": map[string]any{"site-alias": ids[0]}}
+			require.Equal(t, []string{"site-alias"}, list())
+		})
+	}
+}

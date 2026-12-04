@@ -41,26 +41,28 @@
         </span>
       </div>
 
-      <!-- Grok: mode first, then optional model / mode params -->
-      <div v-if="isGrokAccount" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.grok.testMode') }}
-        </label>
+      <div v-if="account" class="space-y-1.5">
+        <label :for="`${fieldId}-mode`" class="input-label">{{ t('admin.accounts.manual.mode') }}</label>
         <Select
-          v-model="grokTestMode"
-          :options="grokTestModeOptions"
-          :disabled="status === 'connecting'"
+          :id="`${fieldId}-mode`"
+          v-model="testMode"
+          :aria-label="t('admin.accounts.manual.mode')"
+          :options="modeOptions"
+          :disabled="loadingModels || status === 'connecting'"
         />
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          {{ t('admin.accounts.grok.testModeHint') }}
-        </p>
+        <p v-if="catalogFailed" role="alert" class="input-hint">{{ t('admin.accounts.manual.catalogError') }}</p>
+        <p v-else-if="!loadingModels && availableModels.length === 0" role="status" class="input-hint">{{ t('admin.accounts.manual.catalogEmpty') }}</p>
+        <p v-if="onlyMediaModels" role="status" class="input-hint">{{ t('admin.accounts.manual.onlyMedia') }}</p>
+        <p v-else-if="isGrokAccount && !manualMode" class="input-hint">{{ t('admin.accounts.grok.testModeHint') }}</p>
       </div>
 
       <div v-if="showModelSelect" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <label :for="`${fieldId}-model`" class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.accounts.selectTestModel') }}
         </label>
         <Select
+          :id="`${fieldId}-model`"
+          :aria-label="t('admin.accounts.selectTestModel')"
           v-model="selectedModelId"
           :options="modelOptionsForMode"
           :disabled="loadingModels || status === 'connecting'"
@@ -70,29 +72,12 @@
         />
       </div>
 
-      <div v-if="isOpenAIAccount" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.openai.testMode') }}
-        </label>
-        <Select
-          v-model="testMode"
-          :options="openAITestModeOptions"
-          :disabled="status === 'connecting'"
-        />
-      </div>
-      <div v-if="supportsPelicanTest" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.pelican.testMode') }}
-        </label>
-        <Select
-          v-model="pelicanTestMode"
-          :options="pelicanTestModeOptions"
-          :disabled="status === 'connecting'"
-        />
-      </div>
 
       <div v-if="supportsPromptInput" class="space-y-1.5">
         <TextArea
+          :id="`${fieldId}-prompt`"
+          :error="manualMode && promptTooLong ? t('admin.accounts.manual.promptLimit') : ''"
+          :required="manualMode"
           v-model="testPrompt"
           :label="promptInputLabel"
           :placeholder="promptInputPlaceholder"
@@ -107,6 +92,29 @@
       >
         {{ promptInputHint }}
       </p>
+      <TextArea
+        v-if="testMode === 'tihu'"
+        :id="`${fieldId}-answer`"
+        v-model="expectedAnswer"
+        :label="t('admin.accounts.manual.answer')"
+        :hint="t('admin.accounts.manual.answerHint')"
+        :error="answerTooLong ? t('admin.accounts.manual.answerLimit') : ''"
+        :disabled="status === 'connecting'"
+        required
+        rows="2"
+      />
+      <TextArea
+        v-if="typeSafeTihu"
+        :id="`${fieldId}-choices`"
+        v-model="choices"
+        :label="t('admin.accounts.manual.choices')"
+        :hint="t('admin.accounts.manual.choicesHint')"
+        :error="validChoices ? '' : t('admin.accounts.manual.choicesHint')"
+        :disabled="status === 'connecting'"
+        required
+        rows="5"
+      />
+      <p v-if="typeSafePelican" role="status" class="input-hint">{{ t('admin.accounts.manual.classifier') }}</p>
 
       <!-- Optional media uploads for real generation / transcription -->
       <div v-if="supportsImageUpload" class="space-y-1.5">
@@ -197,12 +205,12 @@
           </div>
 
           <!-- Output Lines -->
-          <div v-for="(line, index) in outputLines" :key="index" :class="line.class">
+          <div v-for="(line, index) in outputLines" :key="index" class="whitespace-pre-wrap break-words" :class="line.class">
             {{ line.text }}
           </div>
 
           <!-- Streaming Content -->
-          <div v-if="streamingContent" class="text-green-400">
+          <div v-if="streamingContent" class="whitespace-pre-wrap break-words text-green-400">
             {{ streamingContent }}<span class="animate-pulse">_</span>
           </div>
 
@@ -212,14 +220,14 @@
             class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-green-400"
           >
             <Icon name="check" size="sm" :stroke-width="2" />
-            <span>{{ t('admin.accounts.testCompleted') }}</span>
+            <span role="status">{{ manualMode ? t('admin.accounts.manual.passed', { mode: testModeSummary }) : t('admin.accounts.testCompleted') }}</span>
           </div>
           <div
             v-else-if="status === 'error'"
             class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-red-400"
           >
             <Icon name="x" size="sm" :stroke-width="2" />
-            <span>{{ errorMessage }}</span>
+            <span role="alert">{{ errorMessage }}</span>
           </div>
         </div>
 
@@ -375,7 +383,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -389,6 +397,7 @@ import type { Account, ClaudeModel } from '@/types'
 
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
+const fieldId = useId()
 
 interface OutputLine {
   text: string
@@ -418,18 +427,28 @@ const availableModels = ref<ClaudeModel[]>([])
 const selectedModelId = ref('')
 const testPrompt = ref('')
 const loadingModels = ref(false)
+const catalogFailed = ref(false)
 let abortController: AbortController | null = null
 const generatedImages = ref<PreviewMedia[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
 const previewImageUrl = ref('')
-const testMode = ref<'default' | 'compact'>('default')
-const openAITestModeOptions = computed(() => [
-  { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
-])
-const pelicanTestMode = ref<'default' | 'pelican'>('default')
-const grokTestMode = ref<'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'>('text')
+type TestMode = 'default' | 'compact' | 'pelican' | 'tihu' | 'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'
+const testMode = ref<TestMode>('default')
+const manualMode = computed(() => testMode.value === 'pelican' || testMode.value === 'tihu')
+const expectedAnswer = ref('')
+const utf8 = new TextEncoder()
+const promptTooLong = computed(() => utf8.encode(testPrompt.value).length > 16384)
+const answerTooLong = computed(() => utf8.encode(expectedAnswer.value).length > 1024)
+const choices = ref('')
+const typeSafeTihu = computed(() => props.account?.platform === 'typesafe' && testMode.value === 'tihu')
+const typeSafePelican = computed(() => props.account?.platform === 'typesafe' && testMode.value === 'pelican')
+const answerChoices = computed(() => choices.value.split('\n').map(line => line.trim()).filter(Boolean))
+const validChoices = computed(() => {
+  const items = answerChoices.value
+  return items.length >= 2 && items.length <= 32 && new Set(items).size === items.length &&
+    items.every(item => utf8.encode(item).length <= 128) && items.includes(expectedAnswer.value.trim())
+})
 const uploadImageDataURL = ref('')
 const uploadImagePreview = ref('')
 const uploadImageName = ref('')
@@ -439,11 +458,12 @@ const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
-const supportsPelicanTest = computed(() => props.account?.platform === 'anthropic' && (props.account.type === 'oauth' || props.account.type === 'apikey'))
-const pelicanTestModeOptions = computed(() => [
-  { value: 'default', label: t('admin.accounts.pelican.defaultMode') },
-  { value: 'pelican', label: t('admin.accounts.pelican.testMode') }
-])
+const textModels = computed(() => {
+  const nonText = /(?:^|[-_/.\s])(?:image|imagen|imagine|video|veo|sora|audio|voice|tts|stt|asr|speech|transcribe|whisper|realtime|embedding|embeddings|embed|rerank|reranker|moderation|dall-e|cogview|cogvideo|seedream|seedance|wanx)(?:$|[-_/.\s\d])/i
+  const mapping = props.account?.credentials?.model_mapping as Record<string, string> | undefined
+  return availableModels.value.filter(m => ![m.id, m.type, mapping?.[m.id]].some(name => name && nonText.test(name)))
+})
+const onlyMediaModels = computed(() => availableModels.value.length > 0 && !textModels.value.length)
 const grokTestModeOptions = computed(() => [
   { value: 'text', label: t('admin.accounts.grok.testModeText') },
   { value: 'image', label: t('admin.accounts.grok.testModeImage') },
@@ -452,6 +472,15 @@ const grokTestModeOptions = computed(() => [
   { value: 'tts', label: t('admin.accounts.grok.testModeTTS') },
   { value: 'stt', label: t('admin.accounts.grok.testModeSTT') },
   { value: 'realtime', label: t('admin.accounts.grok.testModeRealtime') }
+])
+const modeOptions = computed(() => [
+  ...(isGrokAccount.value ? grokTestModeOptions.value : [{
+    value: 'default',
+    label: isOpenAIAccount.value ? t('admin.accounts.openai.testModeDefault') : t('admin.accounts.pelican.defaultMode')
+  }]),
+  ...(isOpenAIAccount.value ? [{ value: 'compact', label: t('admin.accounts.openai.testModeCompact') }] : []),
+  { value: 'tihu', label: t('admin.accounts.manual.tihu'), disabled: !textModels.value.length },
+  { value: 'pelican', label: t('admin.accounts.pelican.testMode'), disabled: !textModels.value.length }
 ])
 const prioritizedGeminiModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3-pro-preview', 'gemini-2.0-flash']
 const supportsGeminiImageTest = computed(() => {
@@ -482,10 +511,10 @@ const isGrokVideoModel = (id: string) => {
 const isGrokTextModel = (id: string) => !isGrokImageModel(id) && !isGrokVideoModel(id)
 
 const supportsGrokImageTest = computed(
-  () => isGrokAccount.value && grokTestMode.value === 'image'
+  () => isGrokAccount.value && testMode.value === 'image'
 )
 const supportsGrokVideoTest = computed(
-  () => isGrokAccount.value && grokTestMode.value === 'video'
+  () => isGrokAccount.value && testMode.value === 'video'
 )
 
 const supportsImageTest = computed(
@@ -494,49 +523,51 @@ const supportsImageTest = computed(
 
 // Model select only when the mode needs a model.
 const showModelSelect = computed(() => {
+  if (manualMode.value) return true
   if (!isGrokAccount.value) return true
-  return grokTestMode.value === 'text' || grokTestMode.value === 'image' || grokTestMode.value === 'video'
+  return testMode.value === 'text' || testMode.value === 'image' || testMode.value === 'video'
 })
 
 const modelOptionsForMode = computed(() => {
+  if (manualMode.value) return textModels.value
   if (!isGrokAccount.value) return availableModels.value
-  if (grokTestMode.value === 'image') {
+  if (testMode.value === 'image') {
     return availableModels.value.filter((m) => isGrokImageModel(m.id))
   }
-  if (grokTestMode.value === 'video') {
+  if (testMode.value === 'video') {
     return availableModels.value.filter((m) => isGrokVideoModel(m.id))
   }
-  if (grokTestMode.value === 'text') {
+  if (testMode.value === 'text') {
     return availableModels.value.filter((m) => isGrokTextModel(m.id))
   }
   return []
 })
 
 const supportsPromptInput = computed(() => {
-	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') return true
+  if (manualMode.value) return true
 	if (!isGrokAccount.value) {
 		return supportsImageTest.value
 	}
 	return (
-		grokTestMode.value === 'image' ||
-		grokTestMode.value === 'video' ||
-		grokTestMode.value === 'search' ||
-		grokTestMode.value === 'tts'
+		testMode.value === 'image' ||
+		testMode.value === 'video' ||
+		testMode.value === 'search' ||
+		testMode.value === 'tts'
 	)
 })
 
 const supportsImageUpload = computed(
-  () => isGrokAccount.value && (grokTestMode.value === 'image' || grokTestMode.value === 'video')
+  () => isGrokAccount.value && (testMode.value === 'image' || testMode.value === 'video')
 )
-const supportsAudioUpload = computed(() => isGrokAccount.value && grokTestMode.value === 'stt')
+const supportsAudioUpload = computed(() => isGrokAccount.value && testMode.value === 'stt')
 const imageUploadLabel = computed(() =>
-  grokTestMode.value === 'video'
+  testMode.value === 'video'
     ? t('admin.accounts.grok.videoFirstFrameLabel')
     : t('admin.accounts.grok.imageUploadLabel')
 )
 
 const imageUploadHint = computed(() =>
-  grokTestMode.value === 'video'
+  testMode.value === 'video'
     ? t('admin.accounts.grok.videoFirstFrameHint')
     : t('admin.accounts.grok.imageUploadHint')
 )
@@ -614,71 +645,77 @@ const clearMediaUploads = () => {
 }
 
 const promptInputLabel = computed(() => {
-	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+  if (testMode.value === 'tihu') return t('admin.accounts.manual.prompt')
+  if (testMode.value === 'pelican') {
 		return t('admin.accounts.pelican.promptLabel')
 	}
-	if (supportsGrokVideoTest.value || grokTestMode.value === 'video') {
+	if (supportsGrokVideoTest.value || testMode.value === 'video') {
 		return t('admin.accounts.videoPromptLabel')
 	}
-	if (supportsImageTest.value || grokTestMode.value === 'image') {
+	if (supportsImageTest.value || testMode.value === 'image') {
 		return t('admin.accounts.imagePromptLabel')
 	}
-	if (grokTestMode.value === 'search') {
+	if (testMode.value === 'search') {
 		return t('admin.accounts.grok.searchQueryLabel')
 	}
-	if (grokTestMode.value === 'tts') {
+	if (testMode.value === 'tts') {
 		return t('admin.accounts.grok.ttsTextLabel')
 	}
 	return t('admin.accounts.imagePromptLabel')
 })
 
 const promptInputPlaceholder = computed(() => {
-	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+  if (testMode.value === 'tihu') return ''
+  if (testMode.value === 'pelican') {
 		return t('admin.accounts.pelican.promptPlaceholder')
 	}
-	if (grokTestMode.value === 'video') {
+	if (testMode.value === 'video') {
 		return t('admin.accounts.videoPromptPlaceholder')
 	}
-	if (grokTestMode.value === 'image' || supportsImageTest.value) {
+	if (testMode.value === 'image' || supportsImageTest.value) {
 		return t('admin.accounts.imagePromptPlaceholder')
 	}
-	if (grokTestMode.value === 'search') {
+	if (testMode.value === 'search') {
 		return t('admin.accounts.grok.searchQueryPlaceholder')
 	}
-	if (grokTestMode.value === 'tts') {
+	if (testMode.value === 'tts') {
 		return t('admin.accounts.grok.ttsTextPlaceholder')
 	}
 	return ''
 })
 
 const promptInputHint = computed(() => {
-	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+  if (testMode.value === 'tihu') return t('admin.accounts.manual.tihuHint')
+  if (testMode.value === 'pelican') {
 		return t('admin.accounts.pelican.promptHint')
 	}
-	if (grokTestMode.value === 'video') {
+	if (testMode.value === 'video') {
 		return t('admin.accounts.videoTestHint')
 	}
-	if (grokTestMode.value === 'image' || supportsImageTest.value) {
+	if (testMode.value === 'image' || supportsImageTest.value) {
 		return t('admin.accounts.imageTestHint')
 	}
-	if (grokTestMode.value === 'search') {
+	if (testMode.value === 'search') {
 		return t('admin.accounts.grok.searchTestHint')
 	}
-	if (grokTestMode.value === 'tts') {
+	if (testMode.value === 'tts') {
 		return t('admin.accounts.grok.ttsTestHint')
 	}
-	if (grokTestMode.value === 'stt') {
+	if (testMode.value === 'stt') {
 		return t('admin.accounts.grok.sttTestHint')
 	}
-	if (grokTestMode.value === 'realtime') {
+	if (testMode.value === 'realtime') {
 		return t('admin.accounts.grok.realtimeTestHint')
 	}
 	return ''
 })
 
 const testModeSummary = computed(() => {
+  if (testMode.value === 'tihu') return t('admin.accounts.manual.tihu')
+  if (testMode.value === 'pelican') return t('admin.accounts.pelican.testMode')
+  if (testMode.value === 'compact') return t('admin.accounts.openai.testModeCompact')
   if (isGrokAccount.value) {
-    switch (grokTestMode.value) {
+    switch (testMode.value) {
       case 'video':
         return t('admin.accounts.videoTestMode')
       case 'image':
@@ -695,19 +732,23 @@ const testModeSummary = computed(() => {
         return t('admin.accounts.grok.textTestMode')
     }
   }
-  if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') return t('admin.accounts.pelican.testMode')
   if (supportsImageTest.value) return t('admin.accounts.imageTestMode')
   return t('admin.accounts.testPrompt')
 })
 
 const canStartTest = computed(() => {
   if (status.value === 'connecting') return false
+  if (manualMode.value) {
+    if (typeSafePelican.value || (typeSafeTihu.value && !validChoices.value)) return false
+    return textModels.value.some(m => m.id === selectedModelId.value) && Boolean(testPrompt.value.trim()) && !promptTooLong.value &&
+      (testMode.value !== 'tihu' || (Boolean(expectedAnswer.value.trim()) && !answerTooLong.value))
+  }
   if (isGrokAccount.value) {
     if (
-      grokTestMode.value === 'search' ||
-      grokTestMode.value === 'tts' ||
-      grokTestMode.value === 'stt' ||
-      grokTestMode.value === 'realtime'
+      testMode.value === 'search' ||
+      testMode.value === 'tts' ||
+      testMode.value === 'stt' ||
+      testMode.value === 'realtime'
     ) {
       return true // standalone modes (prompt/model optional)
     }
@@ -731,15 +772,19 @@ const sortTestModels = (models: ClaudeModel[]) => {
 const applyDefaultPromptForMode = () => {
 	if (!supportsPromptInput.value) return
 	if (testPrompt.value.trim()) return
-	if (supportsPelicanTest.value && pelicanTestMode.value === 'pelican') {
+  if (testMode.value === 'tihu') {
+    testPrompt.value = t('admin.accounts.manual.promptDefault')
+    expectedAnswer.value = '17'
+    if (typeSafeTihu.value) choices.value = '13\n15\n17\n19\n21'
+  } else if (testMode.value === 'pelican') {
 		testPrompt.value = t('admin.accounts.pelican.promptDefault')
-	} else if (grokTestMode.value === 'video') {
+	} else if (testMode.value === 'video') {
 		testPrompt.value = t('admin.accounts.videoPromptDefault')
-	} else if (grokTestMode.value === 'image' || supportsImageTest.value) {
+	} else if (testMode.value === 'image' || supportsImageTest.value) {
 		testPrompt.value = t('admin.accounts.imagePromptDefault')
-	} else if (grokTestMode.value === 'search') {
+	} else if (testMode.value === 'search') {
 		testPrompt.value = t('admin.accounts.grok.searchQueryDefault')
-	} else if (grokTestMode.value === 'tts') {
+	} else if (testMode.value === 'tts') {
 		testPrompt.value = t('admin.accounts.grok.ttsTextDefault')
 	}
 }
@@ -751,7 +796,7 @@ const pickDefaultModelForMode = () => {
     return
   }
   if (opts.some((m) => m.id === selectedModelId.value)) return
-  if (grokTestMode.value === 'text') {
+  if (testMode.value === 'text') {
     const preferred =
       opts.find((m) => m.id.includes('grok-4.5')) ||
       opts.find((m) => m.id === 'grok') ||
@@ -761,52 +806,40 @@ const pickDefaultModelForMode = () => {
   }
   selectedModelId.value = opts[0].id
 }
-watch(
-	() => props.show,
-	async (newVal) => {
-		if (newVal && props.account) {
-			testPrompt.value = ''
-			testMode.value = 'default'
-			pelicanTestMode.value = 'default'
-			grokTestMode.value = 'text'
-			resetState()
-			await loadAvailableModels()
-			if (supportsPelicanTest.value) {
-				applyDefaultPromptForMode()
-			}
-			if (isGrokAccount.value) {
-				pickDefaultModelForMode()
-				applyDefaultPromptForMode()
-			}
-		} else {
-			abortStream()
-		}
-	}
-)
+let catalogVersion = 0
 
-watch(grokTestMode, () => {
-	if (!isGrokAccount.value) return
-	testPrompt.value = ''
-	clearMediaUploads()
-	pickDefaultModelForMode()
-	applyDefaultPromptForMode()
+watch(testMode, () => {
+  pickDefaultModelForMode()
+  abortStream()
+  resetState()
+  clearMediaUploads()
+  testPrompt.value = ''
+  expectedAnswer.value = ''
+  choices.value = ''
+  applyDefaultPromptForMode()
+})
+watch(selectedModelId, () => {
+  abortStream()
+  resetState()
+  clearMediaUploads()
+  if (!manualMode.value) {
+    testPrompt.value = ''
+    applyDefaultPromptForMode()
+  }
+})
+watch([testPrompt, expectedAnswer, choices], () => {
+  if (status.value === 'success' || status.value === 'error') resetState()
 })
 
-watch(pelicanTestMode, () => {
-	if (!supportsPelicanTest.value) return
-	testPrompt.value = ''
-	if (pelicanTestMode.value === 'pelican') {
-		applyDefaultPromptForMode()
-	}
-})
-
-const loadAvailableModels = async () => {
+const loadAvailableModels = async (version: number) => {
   if (!props.account) return
 
   loadingModels.value = true
+  catalogFailed.value = false
   selectedModelId.value = '' // Reset selection before loading
   try {
     const models = await adminAPI.accounts.getAvailableModels(props.account.id)
+    if (version !== catalogVersion) return
     availableModels.value = props.account.platform === 'gemini' || props.account.platform === 'antigravity'
       ? sortTestModels(models)
       : models
@@ -815,18 +848,21 @@ const loadAvailableModels = async () => {
       if (props.account.platform === 'gemini') {
         selectedModelId.value = availableModels.value[0].id
       } else {
-        // Try to select Sonnet as default, otherwise use first model
-        const sonnetModel = availableModels.value.find((m) => m.id.includes('sonnet'))
-        selectedModelId.value = sonnetModel?.id || availableModels.value[0].id
+        const preferred = props.account.platform === 'typesafe'
+          ? availableModels.value.find(model => model.id === 'jev-latest')
+          : availableModels.value.find(model => model.id.includes('sonnet'))
+        selectedModelId.value = preferred?.id || availableModels.value[0].id
       }
     }
+    if (isGrokAccount.value) pickDefaultModelForMode()
   } catch (error) {
+    if (version !== catalogVersion) return
     console.error('Failed to load available models:', error)
-    // Fallback to empty list
+    catalogFailed.value = true
     availableModels.value = []
     selectedModelId.value = ''
   } finally {
-    loadingModels.value = false
+    if (version === catalogVersion) loadingModels.value = false
   }
 }
 
@@ -852,6 +888,23 @@ const abortStream = () => {
     abortController = null
   }
 }
+watch([() => props.show, () => props.account?.id, () => props.account?.platform], () => {
+  const version = ++catalogVersion
+  abortStream()
+  resetState()
+  clearMediaUploads()
+  availableModels.value = []
+  selectedModelId.value = ''
+  testPrompt.value = ''
+  expectedAnswer.value = ''
+  testMode.value = isGrokAccount.value ? 'text' : 'default'
+  if (props.show && props.account) void loadAvailableModels(version)
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  ++catalogVersion
+  abortStream()
+})
 
 const addLine = (text: string, className: string = 'text-gray-300') => {
   outputLines.value.push({ text, class: className })
@@ -872,9 +925,9 @@ const startTest = async () => {
   status.value = 'connecting'
   addLine(t('admin.accounts.startingTestForAccount', { name: props.account.name }), 'text-blue-400')
   addLine(t('admin.accounts.testAccountTypeLabel', { type: props.account.type }), 'text-gray-400')
-  if (isGrokAccount.value) {
+  if (isGrokAccount.value && !manualMode.value) {
     const modeLabel =
-      grokTestModeOptions.value.find((o) => o.value === grokTestMode.value)?.label || grokTestMode.value
+      grokTestModeOptions.value.find((o) => o.value === testMode.value)?.label || testMode.value
     addLine(t('admin.accounts.grok.selectedTestMode', { mode: modeLabel }), 'text-gray-400')
   }
   addLine('', 'text-gray-300')
@@ -882,40 +935,42 @@ const startTest = async () => {
   abortStream()
 
   abortController = new AbortController()
+  const { signal } = abortController
 
   try {
     const requestBody: {
       model_id: string
       prompt: string
       mode?: string
+      expected_answer?: string
+      answer_choices?: string[]
       image_data_url?: string
       audio_data_url?: string
     } = {
       model_id: showModelSelect.value ? selectedModelId.value : '',
       prompt: supportsPromptInput.value ? testPrompt.value.trim() : ''
     }
-	if (supportsPelicanTest.value) {
-		requestBody.mode = pelicanTestMode.value
-	}
-    if (isOpenAIAccount.value) {
+    if (manualMode.value || isOpenAIAccount.value || (props.account.platform === 'anthropic' && ['oauth', 'apikey'].includes(props.account.type))) {
       requestBody.mode = testMode.value
     }
-    if (isGrokAccount.value) {
+    if (testMode.value === 'tihu') requestBody.expected_answer = expectedAnswer.value.trim()
+    if (typeSafeTihu.value) requestBody.answer_choices = answerChoices.value
+    if (isGrokAccount.value && !manualMode.value) {
       // Always send explicit Grok mode. search/tts/stt/realtime are standalone
       // endpoints (no free-form model select). text/image/video use optional model.
-      requestBody.mode = grokTestMode.value
+      requestBody.mode = testMode.value
       if (
-        grokTestMode.value === 'search' ||
-        grokTestMode.value === 'tts' ||
-        grokTestMode.value === 'stt' ||
-        grokTestMode.value === 'realtime'
+        testMode.value === 'search' ||
+        testMode.value === 'tts' ||
+        testMode.value === 'stt' ||
+        testMode.value === 'realtime'
       ) {
         requestBody.model_id = ''
       }
-      if (uploadImageDataURL.value && (grokTestMode.value === 'image' || grokTestMode.value === 'video')) {
+      if (uploadImageDataURL.value && (testMode.value === 'image' || testMode.value === 'video')) {
         requestBody.image_data_url = uploadImageDataURL.value
       }
-      if (uploadAudioDataURL.value && grokTestMode.value === 'stt') {
+      if (uploadAudioDataURL.value && testMode.value === 'stt') {
         requestBody.audio_data_url = uploadAudioDataURL.value
       }
     }
@@ -932,7 +987,7 @@ const startTest = async () => {
         [ADMIN_UI_REQUEST_HEADER]: '1'
       },
       body: JSON.stringify(requestBody),
-      signal: abortController.signal
+      signal
     })
 
     if (!response.ok) {
@@ -949,6 +1004,7 @@ const startTest = async () => {
 
     while (true) {
       const { done, value } = await reader.read()
+      if (signal.aborted) return
       if (done) break
 
       buffer += decoder.decode(value, { stream: true })
@@ -969,7 +1025,11 @@ const startTest = async () => {
         }
       }
     }
+    if (status.value === 'connecting') {
+      throw new Error(t('admin.accounts.manual.incomplete'))
+    }
   } catch (error: unknown) {
+    if (signal.aborted) return
     if (error instanceof DOMException && error.name === 'AbortError') {
       status.value = 'idle'
       return
@@ -992,6 +1052,8 @@ const handleEvent = (event: {
   video_url?: string
   mime_type?: string
 }) => {
+  if (status.value !== 'connecting') return
+  if (manualMode.value && ['image', 'audio', 'video'].includes(event.type)) return
   switch (event.type) {
     case 'test_start':
       addLine(t('admin.accounts.connectedToApi'), 'text-green-400')
@@ -1000,17 +1062,17 @@ const handleEvent = (event: {
       }
       addLine(
         isGrokAccount.value
-          ? grokTestMode.value === 'video'
+          ? testMode.value === 'video'
             ? t('admin.accounts.sendingVideoRequest')
-            : grokTestMode.value === 'image'
+            : testMode.value === 'image'
               ? t('admin.accounts.sendingImageRequest')
-              : grokTestMode.value === 'search'
+              : testMode.value === 'search'
                 ? t('admin.accounts.grok.sendingSearchRequest')
-                : grokTestMode.value === 'tts'
+                : testMode.value === 'tts'
                   ? t('admin.accounts.grok.sendingTTSRequest')
-                  : grokTestMode.value === 'stt'
+                  : testMode.value === 'stt'
                     ? t('admin.accounts.grok.sendingSTTRequest')
-                    : grokTestMode.value === 'realtime'
+                    : testMode.value === 'realtime'
                       ? t('admin.accounts.grok.sendingRealtimeRequest')
                       : t('admin.accounts.sendingTestMessage')
           : supportsImageTest.value

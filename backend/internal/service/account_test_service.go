@@ -68,8 +68,10 @@ type TestEvent struct {
 // AccountTestOptions carries optional media for admin connectivity tests.
 // ImageDataURL / AudioDataURL are full data URLs (data:<mime>;base64,...).
 type AccountTestOptions struct {
-	ImageDataURL string
-	AudioDataURL string
+	ExpectedAnswer string
+	AnswerChoices  []string
+	ImageDataURL   string
+	AudioDataURL   string
 }
 
 func firstAccountTestOptions(opts []AccountTestOptions) AccountTestOptions {
@@ -368,10 +370,21 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 
 	// Get account
 	account, err := s.accountRepo.GetByID(ctx, accountID)
-	if err != nil {
+	if err != nil || account == nil {
 		return s.sendErrorAndEnd(c, "Account not found")
 	}
 	bindAccountTestPlatform(c, account)
+	if IsManualChallengeMode(mode) {
+		return s.runManualChallenge(c, account, modelID, prompt, mode, testOpts)
+	}
+	return s.testLoadedAccountConnection(c, account, modelID, prompt, mode, testOpts)
+}
+
+func (s *AccountTestService) testLoadedAccountConnection(c *gin.Context, account *Account, modelID, prompt, mode string, testOpts AccountTestOptions) error {
+	run := manualChallengeFromContext(c.Request.Context())
+	if run != nil {
+		prompt = run.prompt
+	}
 
 	// Synthetic UI load-test accounts exercise the real SSE parsing and modal
 	// interactions, but intentionally do not send their placeholder credentials
@@ -392,8 +405,14 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	if account.RoutesProtocolByInbound() {
 		switch account.GetAPIProtocol() {
 		case APIProtocolAdaptive:
+			if run != nil {
+				return s.testCNProviderChatCompletionsConnection(c, account, modelID, prompt)
+			}
 			return s.testCNProviderAdaptiveConnection(c, account, modelID, prompt)
 		case APIProtocolResponses:
+			if run != nil {
+				return s.testModelRoutedResponsesConnection(c, account, account.GetMappedModel(modelID))
+			}
 			return s.testOpenAIAccountConnection(c, account, modelID, prompt, normalizeAccountTestMode(mode))
 		case APIProtocolChatCompletions:
 			return s.testCNProviderChatCompletionsConnection(c, account, modelID, prompt)
@@ -427,6 +446,9 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		return s.testTypeSafeAccountConnection(c, account, prompt)
 	}
 
+	if run != nil && !account.IsAnthropic() {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Unsupported account platform: %s", account.Platform))
+	}
 	return s.testClaudeAccountConnection(c, account, modelID)
 }
 
@@ -446,6 +468,7 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 	if testModelID == "" {
 		testModelID = openai.DefaultTestModel
 	}
+	requestedModel := testModelID
 	testModelID = account.GetMappedModel(testModelID)
 	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(testModelID) {
 		return fmt.Errorf("model %q is not supported on OpenCode standard gateway (gemini models require Google SDK endpoint, jev models require System One endpoint)", testModelID)
@@ -457,11 +480,11 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 	}
 	switch protocol {
 	case APIProtocolAnthropic:
-		return s.testCNProviderAnthropicConnection(c, account, testModelID)
+		return s.testCNProviderAnthropicConnection(c, account, requestedModel)
 	case APIProtocolResponses:
 		return s.testModelRoutedResponsesConnection(c, account, testModelID)
 	default:
-		return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
+		return s.testCNProviderChatCompletionsConnection(c, account, requestedModel, prompt)
 	}
 }
 
@@ -529,6 +552,7 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 	// Determine authentication method and API URL
 	var authToken string
 	var apiURL string
+	upstreamRelay := manualProbeActive(c) && account.Platform == PlatformAntigravity && account.Type == AccountTypeUpstream
 
 	if account.IsOAuth() {
 		apiURL = testClaudeAPIURL
@@ -536,13 +560,19 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 		if authToken == "" {
 			return s.sendErrorAndEnd(c, "No access token available")
 		}
-	} else if account.Type == "apikey" {
+	} else if account.Type == AccountTypeAPIKey || upstreamRelay {
 		authToken = account.GetCredential("api_key")
 		if authToken == "" {
 			return s.sendErrorAndEnd(c, "No API key available")
 		}
 
 		baseURL := account.GetBaseURL()
+		if upstreamRelay {
+			baseURL = strings.TrimSpace(account.GetCredential("base_url"))
+			if baseURL == "" {
+				return s.sendErrorAndEnd(c, "Missing Antigravity relay base URL")
+			}
+		}
 		if baseURL == "" {
 			baseURL = "https://api.anthropic.com"
 		}
@@ -551,6 +581,9 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 			return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid base URL: %s", err.Error()))
 		}
 		apiURL = buildAnthropicMessagesURL(normalizedBaseURL)
+		if upstreamRelay {
+			apiURL = strings.TrimRight(normalizedBaseURL, "/") + "/v1/messages"
+		}
 	} else {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Unsupported account type: %s", account.Type))
 	}
@@ -562,14 +595,7 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 	c.Writer.Header().Set("X-Accel-Buffering", "no")
 	c.Writer.Flush()
 
-	// Create Claude Code style payload. Pelican tests use their explicit prompt; the legacy probe keeps its default payload.
-	var payload map[string]any
-	var payloadErr error
-	if prompt, ok := pelicanPromptFromContext(c); ok {
-		payload, payloadErr = createPelicanClaudeTestPayload(testModelID, prompt)
-	} else {
-		payload, payloadErr = createTestPayload(testModelID)
-	}
+	payload, payloadErr := claudeAccountProbePayload(ctx, testModelID)
 	if payloadErr != nil {
 		return s.sendErrorAndEnd(c, "Failed to create test payload")
 	}
@@ -601,6 +627,10 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 		// Ollama Cloud Anthropic 兼容端点按实际 base_url 强制 Bearer，
 		// 其余保持 extra/default 行为。
 		setAnthropicAPIKeyAuthHeader(req.Header, account, authToken, account.GetBaseURL())
+		if upstreamRelay {
+			req.Header.Set("x-api-key", authToken)
+			req.Header.Set("Authorization", "Bearer "+authToken)
+		}
 	}
 
 	// 账号级请求头覆写：测试请求与真实转发保持一致的最终头
@@ -647,7 +677,7 @@ func (s *AccountTestService) testClaudeVertexServiceAccountConnection(c *gin.Con
 	c.Writer.Header().Set("X-Accel-Buffering", "no")
 	c.Writer.Flush()
 
-	payload, err := createTestPayload(testModelID)
+	payload, err := claudeAccountProbePayload(ctx, testModelID)
 	if err != nil {
 		return s.sendErrorAndEnd(c, "Failed to create test payload")
 	}
@@ -741,7 +771,12 @@ func (s *AccountTestService) testBedrockAccountConnection(c *gin.Context, ctx co
 	c.Writer.Flush()
 
 	// Create a minimal Bedrock-compatible payload (no stream, no cache_control)
-	bedrockBody, _ := json.Marshal(buildBedrockTestPayload(testModelID))
+	payload := buildBedrockTestPayload(testModelID)
+	if run := manualChallengeFromContext(ctx); run != nil {
+		payload["messages"] = []map[string]string{{"role": "user", "content": run.prompt}}
+		payload["max_tokens"] = manualTextProbeMaxTokens
+	}
+	bedrockBody, _ := json.Marshal(payload)
 
 	// Use non-streaming endpoint (response is standard Claude JSON)
 	apiURL := BuildBedrockURL(region, testModelID, false)
@@ -782,7 +817,10 @@ func (s *AccountTestService) testBedrockAccountConnection(c *gin.Context, ctx co
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Incomplete Bedrock response")
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
@@ -796,6 +834,16 @@ func (s *AccountTestService) testBedrockAccountConnection(c *gin.Context, ctx co
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Failed to parse response: %s", err.Error()))
+	}
+	if manualChallengeFromContext(ctx) != nil {
+		if !completeAnthropicStop(gjson.GetBytes(body, "stop_reason").String()) || len(result.Content) == 0 {
+			return s.sendErrorAndEnd(c, "Incomplete Bedrock answer")
+		}
+		for _, block := range result.Content {
+			s.sendEvent(c, TestEvent{Type: "content", Text: block.Text})
+		}
+		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+		return nil
 	}
 
 	text := ""
@@ -833,6 +881,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 
 	// Route to image generation test if an image model is selected
 	if isOpenAIImageModel(testModelID) {
+		if manualChallengeFromContext(ctx) != nil {
+			return s.sendErrorAndEnd(c, "Challenge requires a text model")
+		}
 		imagePrompt := strings.TrimSpace(prompt)
 		if imagePrompt == "" {
 			imagePrompt = defaultOpenAIImageTestPrompt
@@ -905,7 +956,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	if isOAuth {
 		upstreamTestModelID = normalizeOpenAIModelForUpstream(credentialAccount, testModelID)
 	}
-	payload := createOpenAITestPayload(upstreamTestModelID, isOAuth)
+	payload := createOpenAIProbePayload(ctx, upstreamTestModelID, isOAuth)
 	payloadBytes, _ := json.Marshal(payload)
 
 	// Send test_start event once. A task-invalid Agent Identity response may
@@ -1033,6 +1084,9 @@ func (s *AccountTestService) testGrokAccountConnection(c *gin.Context, account *
 		return s.sendErrorAndEnd(c, err.Error())
 	}
 
+	if manualChallengeFromContext(ctx) != nil {
+		mode = AccountTestModeGrokText
+	}
 	// Explicit standalone / media modes always win over model id.
 	switch mode {
 	case AccountTestModeGrokSearch:
@@ -1268,7 +1322,12 @@ func (s *AccountTestService) testGrokResponsesConnection(c *gin.Context, ctx con
 
 	s.prepareGrokTestSSE(c)
 
-	payloadBytes, err := buildGrokQuotaProbeBody(testModelID)
+	var payloadBytes []byte
+	if run := manualChallengeFromContext(ctx); run != nil {
+		payloadBytes, err = json.Marshal(map[string]any{"model": testModelID, "input": run.prompt, "stream": true})
+	} else {
+		payloadBytes, err = buildGrokQuotaProbeBody(testModelID)
+	}
 	if err != nil {
 		return s.sendErrorAndEnd(c, "Failed to create Grok test payload")
 	}
@@ -2417,12 +2476,7 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 
 	// For static upstream credentials with model mapping, map the model
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mapping := account.GetModelMapping()
-		if len(mapping) > 0 {
-			if mappedModel, exists := mapping[testModelID]; exists {
-				testModelID = mappedModel
-			}
-		}
+		testModelID = account.GetMappedModel(testModelID)
 	}
 
 	// Set SSE headers
@@ -2433,6 +2487,9 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 	c.Writer.Flush()
 
 	// Create test payload (Gemini format)
+	if manualChallengeFromContext(ctx) != nil && isImageGenerationModel(testModelID) {
+		return s.sendErrorAndEnd(c, "Challenge requires a text model")
+	}
 	payload := createGeminiTestPayload(testModelID, prompt)
 
 	// Build request based on account type
@@ -2481,8 +2538,20 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 // routeAntigravityTest 路由 Antigravity 账号的测试请求。
 // APIKey 类型走原生协议（与 gateway_handler 路由一致），OAuth/Upstream 走 CRS 中转。
 func (s *AccountTestService) routeAntigravityTest(c *gin.Context, account *Account, modelID string, prompt string) error {
+	if manualProbeActive(c) {
+		if account.Type == AccountTypeUpstream {
+			return s.testClaudeAccountConnection(c, account, modelID)
+		}
+		if account.Type == AccountTypeAPIKey && strings.TrimSpace(account.GetCredential("base_url")) == "" {
+			return s.sendErrorAndEnd(c, "Missing Antigravity API key base URL")
+		}
+	}
 	if account.Type == AccountTypeAPIKey {
-		if strings.HasPrefix(modelID, "gemini-") {
+		routeModel := modelID
+		if manualProbeActive(c) {
+			routeModel = account.GetMappedModel(modelID)
+		}
+		if strings.HasPrefix(routeModel, "gemini-") {
 			return s.testGeminiAccountConnection(c, account, modelID, prompt)
 		}
 		return s.testClaudeAccountConnection(c, account, modelID)
@@ -2717,6 +2786,9 @@ func createGeminiTestPayload(modelID string, prompt string) []byte {
 
 // processGeminiStream processes SSE stream from Gemini API
 func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader) error {
+	if manualProbeActive(c) {
+		return s.processManualTextStream(c, body, PlatformGemini)
+	}
 	reader := bufio.NewReader(body)
 
 	for {
@@ -2798,6 +2870,17 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 
 // createOpenAITestPayload creates a test payload for OpenAI Responses API
 func createOpenAITestPayload(modelID string, isOAuth bool) map[string]any {
+	return createOpenAITextProbePayload(modelID, isOAuth, "hi")
+}
+
+func createOpenAIProbePayload(ctx context.Context, modelID string, isOAuth bool) map[string]any {
+	if run := manualChallengeFromContext(ctx); run != nil {
+		return createOpenAITextProbePayload(modelID, isOAuth, run.prompt)
+	}
+	return createOpenAITestPayload(modelID, isOAuth)
+}
+
+func createOpenAITextProbePayload(modelID string, isOAuth bool, prompt string) map[string]any {
 	payload := map[string]any{
 		"model": modelID,
 		"input": []map[string]any{
@@ -2806,7 +2889,7 @@ func createOpenAITestPayload(modelID string, isOAuth bool) map[string]any {
 				"content": []map[string]any{
 					{
 						"type": "input_text",
-						"text": "hi",
+						"text": prompt,
 					},
 				},
 			},
@@ -2845,6 +2928,9 @@ func createOpenAIChatCompletionsTestPayload(modelID string, prompt string) map[s
 
 // processClaudeStream processes the SSE stream from Claude API
 func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader) error {
+	if manualProbeActive(c) {
+		return s.processManualTextStream(c, body, APIProtocolAnthropic)
+	}
 	reader := bufio.NewReader(body)
 
 	for {
@@ -2900,6 +2986,9 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 // processOpenAIChatCompletionsStream processes SSE chunks from the
 // OpenAI-compatible Chat Completions API.
 func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, body io.Reader) error {
+	if manualProbeActive(c) {
+		return s.processManualTextStream(c, body, APIProtocolChatCompletions)
+	}
 	reader := bufio.NewReader(body)
 	seenJSON := false
 	seenFinish := false
@@ -2975,6 +3064,9 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 
 // processOpenAIStream processes the SSE stream from OpenAI Responses API
 func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader) error {
+	if manualProbeActive(c) {
+		return s.processManualTextStream(c, body, APIProtocolResponses)
+	}
 	reader := bufio.NewReader(body)
 	seenCompleted := false
 
@@ -3297,7 +3389,9 @@ func (s *AccountTestService) testOpenAIImageOAuth(c *gin.Context, ctx context.Co
 }
 
 func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
-	recordPelicanTestEvent(c, event)
+	if recordManualChallengeEvent(c, event) {
+		return
+	}
 	if event.Type == "test_complete" {
 		if suppress, ok := c.Get(accountTestSuppressCompletionContextKey); ok {
 			if suppressCompletion, _ := suppress.(bool); suppressCompletion {

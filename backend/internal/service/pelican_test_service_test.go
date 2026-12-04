@@ -74,7 +74,7 @@ func TestTestPelicanAccountConnection_ClaudeValidatesHTMLOutput(t *testing.T) {
 			svc := &AccountTestService{accountRepo: repo, httpUpstream: upstream, tlsFPProfileService: &TLSFingerprintProfileService{}}
 			c, recorder := newTestContext()
 
-			err := svc.TestPelicanAccountConnection(c, account.ID, "claude-sonnet-4-6", prompt, "")
+			err := svc.TestAccountConnection(c, account.ID, "claude-sonnet-4-6", prompt, AccountTestModePelican)
 
 			if tc.wantPassed {
 				require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestTestPelicanAccountConnection_ClaudeValidatesHTMLOutput(t *testing.T) {
 	}
 }
 
-func TestTestPelicanAccountConnection_RejectsServiceAccount(t *testing.T) {
+func TestPelicanUsesVertexTransportForServiceAccount(t *testing.T) {
 	account := &Account{
 		ID:          992,
 		Platform:    PlatformAnthropic,
@@ -106,8 +106,8 @@ func TestTestPelicanAccountConnection_RejectsServiceAccount(t *testing.T) {
 	svc := &AccountTestService{accountRepo: repo}
 	c, recorder := newTestContext()
 
-	err := svc.TestPelicanAccountConnection(c, account.ID, "claude-sonnet-4-6", "draw a pelican", "")
+	err := svc.TestAccountConnection(c, account.ID, "claude-sonnet-4-6", "draw a pelican", AccountTestModePelican)
 
-	require.ErrorContains(t, err, "unsupported_platform")
-	require.Contains(t, recorder.Body.String(), "unsupported_platform")
+	require.ErrorContains(t, err, "Claude token provider not configured")
+	require.NotContains(t, recorder.Body.String(), `"type":"test_complete"`)
 }

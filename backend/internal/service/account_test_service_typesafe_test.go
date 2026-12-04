@@ -102,3 +102,51 @@ func TestTypeSafeAccountTestUsesPromptAsState(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &payload))
 	require.Equal(t, "custom state", payload.State)
 }
+
+func TestTypeSafeTihuGradesOnlyReturnedChoice(t *testing.T) {
+	for _, tc := range []struct{ name, response string }{
+		{"correct", `{"answers":{"tihu":{"type":"choice","choice":"17"}}}`},
+		{"wrong", `{"answers":{"tihu":{"type":"choice","choice":"15"}}}`},
+		{"missing", `{"state":"17","answers":{}}`},
+		{"invalid", `{"answers":{"tihu":{"type":"choice","choice":"not an option"}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _, requests, c, rec := newTypeSafeAccountTestFixture(t, http.StatusOK, tc.response)
+			err := svc.TestAccountConnection(c, 31, typesafe.JevLatestModel, "", AccountTestModeTihu)
+			require.Len(t, *requests, 1)
+			body, readErr := io.ReadAll((*requests)[0].Body)
+			require.NoError(t, readErr)
+			_, parseErr := typesafe.ValidateSystemOneRequest(body)
+			require.NoError(t, parseErr)
+			require.Contains(t, string(body), defaultTihuPrompt)
+			require.NotContains(t, string(body), "expected_answer")
+			require.Equal(t, typesafe.SystemOnePath, (*requests)[0].URL.Path)
+			if tc.name == "correct" {
+				require.NoError(t, err)
+				require.Contains(t, rec.Body.String(), `"type":"content","text":"17"`)
+				require.Equal(t, 1, strings.Count(rec.Body.String(), `"type":"test_complete"`))
+			} else {
+				require.Error(t, err)
+				require.NotContains(t, rec.Body.String(), `"type":"test_complete"`)
+			}
+		})
+	}
+}
+
+func TestTypeSafeManualInvalidOptionsDoNotCallUpstream(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		choices []string
+	}{
+		{AccountTestModeTihu, []string{"17"}},
+		{AccountTestModeTihu, []string{"17", " 17 "}},
+		{AccountTestModeTihu, []string{"3", "4"}},
+		{AccountTestModePelican, nil},
+	} {
+		svc, _, requests, c, rec := newTypeSafeAccountTestFixture(t, http.StatusOK, `{}`)
+		err := svc.TestAccountConnection(c, 31, typesafe.JevLatestModel, "custom question", tc.mode, AccountTestOptions{ExpectedAnswer: "17", AnswerChoices: tc.choices})
+		require.Error(t, err)
+		require.Empty(t, *requests)
+		require.NotContains(t, rec.Body.String(), `"type":"test_complete"`)
+	}
+}

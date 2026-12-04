@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
@@ -1272,9 +1273,11 @@ func (h *AccountHandler) Delete(c *gin.Context) {
 
 // TestAccountRequest represents the request body for testing an account
 type TestAccountRequest struct {
-	ModelID string `json:"model_id"`
-	Prompt  string `json:"prompt"`
-	Mode    string `json:"mode"`
+	ModelID        string   `json:"model_id"`
+	Prompt         string   `json:"prompt"`
+	Mode           string   `json:"mode"`
+	ExpectedAnswer string   `json:"expected_answer"`
+	AnswerChoices  []string `json:"answer_choices"`
 	// Optional media for Grok (and future) real generation tests.
 	// ImageDataURL / AudioDataURL are data:<mime>;base64,... payloads.
 	ImageDataURL string `json:"image_data_url"`
@@ -1305,24 +1308,26 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	}
 
 	var req TestAccountRequest
-	// Allow empty body, model_id is optional
-	_ = c.ShouldBindJSON(&req)
-
-	opts := service.AccountTestOptions{
-		ImageDataURL: req.ImageDataURL,
-		AudioDataURL: req.AudioDataURL,
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		response.BadRequest(c, "Invalid account test request")
+		return
 	}
 
-	if req.Mode == "pelican" {
-		if err := h.accountTestService.TestPelicanAccountConnection(c, accountID, req.ModelID, req.Prompt, ""); err != nil {
-			return
-		}
-		return
+	opts := service.AccountTestOptions{
+		ImageDataURL:   req.ImageDataURL,
+		AudioDataURL:   req.AudioDataURL,
+		ExpectedAnswer: req.ExpectedAnswer,
+		AnswerChoices:  req.AnswerChoices,
 	}
 
 	// Use AccountTestService to test the account with SSE streaming
 	if err := h.accountTestService.TestAccountConnection(c, accountID, req.ModelID, req.Prompt, req.Mode, opts); err != nil {
 		// Error already sent via SSE, just log
+		return
+	}
+
+	// An answer or format check does not authorize resetting account limits.
+	if service.IsManualChallengeMode(req.Mode) {
 		return
 	}
 
@@ -2972,6 +2977,16 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 				OwnedBy:     "xai",
 				DisplayName: requestedModel,
 			})
+		}
+		response.Success(c, models)
+		return
+	}
+
+	if account.IsMultiProtocolAPIKey() {
+		ids := account.ProviderTestModelIDs()
+		models := make([]claude.Model, 0, len(ids))
+		for _, id := range ids {
+			models = append(models, claude.Model{ID: id, Type: "model", DisplayName: id})
 		}
 		response.Success(c, models)
 		return

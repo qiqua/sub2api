@@ -905,13 +905,32 @@ export default {
         testModeCompact: 'Compact 探测',
         modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
       },
+      manual: {
+        mode: '测试模式',
+        tihu: '醍醐测试',
+        prompt: '醍醐测试题目',
+        promptDefault: '盒中有 3 颗糖。连续三天，每天先把糖的数量翻倍，再拿走 1 颗。第三天结束后盒中还有多少颗糖？只回答整数。',
+        answer: '参考答案',
+        answerHint: '请输入当前题目对应的准确答案。',
+        tihuHint: '结果只反映模型回答与参考答案是否一致，比对时忽略首尾空白。',
+        onlyMedia: '此账号仅有非文本模型。醍醐测试和鹈鹕测智需要文本模型。',
+        catalogEmpty: '此账号没有可选模型。请先同步上游模型或在账号设置中配置模型映射。',
+        catalogError: '未能读取账号的模型列表。请重新打开测试窗口重试。',
+        passed: '{mode}通过',
+        incomplete: '响应已结束，但未收到测试结果。',
+        promptLimit: '题目长度超过 16,384 个 UTF-8 字节。',
+        answerLimit: '参考答案长度超过 1,024 个 UTF-8 字节。',
+        choices: '候选答案',
+        choicesHint: '每行填写一个选项，共 2 至 32 项，不可重复，且须包含参考答案。每项最多 128 个 UTF-8 字节。',
+        classifier: 'TypeSafe 只能对候选答案排序，无法生成 HTML 或 SVG。请选择醍醐测试。'
+      },
       pelican: {
         testMode: '鹈鹕测智',
         defaultMode: '常规连接测试',
         promptLabel: '鹈鹕测试题目',
         promptPlaceholder: '输入要求模型返回 HTML 或 SVG 的题目。',
         promptDefault: '创建一个独立 HTML，使用内联 SVG 绘制一只鹈鹕骑自行车的循环 2D 动画。只输出 HTML，不要解释。',
-        promptHint: '结果必须包含 HTML 或 SVG。连通成功不等于测智通过。'
+        promptHint: '结果只反映输出是否符合 HTML 或 SVG 格式。请查看返回的源码评估绘图效果。'
       },
       grok: {
         baseUrlHint: 'Grok OAuth 账号会转发到官方 xAI API Base URL。',

@@ -786,13 +786,32 @@ export default {
         testModeCompact: 'Compact probe',
         modelRestrictionDisabledByPassthrough: 'Automatic passthrough ignores model restrictions by default. Enable "Filter passthrough accounts by model" to use them for account selection only.',
       },
+      manual: {
+        mode: 'Test mode',
+        tihu: 'Tihu reasoning test',
+        prompt: 'Tihu question',
+        promptDefault: 'A box contains 3 candies. For three days in a row, first double the number of candies, then remove 1 candy. How many candies are in the box at the end of day three? Answer with the integer only.',
+        answer: 'Expected answer',
+        answerHint: 'Enter the exact answer for this question.',
+        tihuHint: 'The result measures agreement with the reference answer after trimming surrounding whitespace.',
+        onlyMedia: 'This account lists only non-text models. Tihu and Pelican require a text model.',
+        catalogEmpty: 'This account has no selectable models. Sync its upstream models or configure a model mapping.',
+        catalogError: 'Could not load the account’s models. Reopen this dialog to try again.',
+        passed: '{mode} passed',
+        incomplete: 'The response ended before the test reported a result.',
+        promptLimit: 'The prompt exceeds 16,384 UTF-8 bytes.',
+        answerLimit: 'The expected answer exceeds 1,024 UTF-8 bytes.',
+        choices: 'Answer choices',
+        choicesHint: 'Enter 2 to 32 distinct choices, one per line, including the expected answer. Each choice can use up to 128 UTF-8 bytes.',
+        classifier: 'TypeSafe ranks answer choices and cannot generate HTML or SVG. Select Tihu to test this model.'
+      },
       pelican: {
         testMode: 'Pelican quality test',
         defaultMode: 'Connection test',
         promptLabel: 'Pelican test prompt',
         promptPlaceholder: 'Ask the model to return an HTML or SVG result.',
         promptDefault: 'Create a standalone HTML document with inline SVG showing a pelican riding a bicycle in a looping 2D animation. Output HTML only.',
-        promptHint: 'The result must contain HTML or SVG. Connectivity alone is not a quality pass.'
+        promptHint: 'The result checks the HTML or SVG format. Inspect the returned source to assess the drawing.'
       },
       grok: {
         baseUrlHint: 'Grok OAuth accounts forward to the official xAI API base URL.',

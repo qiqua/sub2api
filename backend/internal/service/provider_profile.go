@@ -1,6 +1,9 @@
 package service
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ProviderEndpoints 是多协议 API Key 供应商在某个接入模式下的官方默认端点与
 // 内置分流规则。账号凭证里的 base_url / api_base_urls / protocol_rules 仍优先于这里。
@@ -60,6 +63,58 @@ func (a *Account) providerDefaultTestModel() string {
 		return DefaultClinePassTestModel
 	}
 	return profile.DefaultTestModel
+}
+
+// ProviderTestModelIDs lists request-side names, including concrete candidates for wildcard mappings.
+func (a *Account) ProviderTestModelIDs() []string {
+	mapping := a.GetModelMapping()
+	ids := make(map[string]struct{}, len(mapping))
+	add := func(id string) {
+		if id == "" || strings.Contains(id, "*") || (len(mapping) > 0 && !mappingSupportsRequestedModel(mapping, id)) {
+			return
+		}
+		if a.Platform != PlatformDeepseek || len(mapping) > 0 || isDeepseekServableModel(id) {
+			ids[id] = struct{}{}
+		}
+	}
+	for id := range mapping {
+		add(id)
+	}
+	if snapshot := a.GetUpstreamModelMetadataSnapshot(); snapshot != nil {
+		for id := range snapshot.Models {
+			add(id)
+		}
+	}
+	if len(ids) == 0 {
+		var candidates []string
+		switch a.Platform {
+		case PlatformKimi:
+			if a.IsCodingPlan() {
+				candidates = []string{"kimi-for-coding"}
+			} else {
+				candidates = []string{"k3.1-pro", "kimi-latest"}
+			}
+		case PlatformZhipu:
+			candidates = []string{"glm-5.3-flash", "glm-5.3", "glm-5.2"}
+		case PlatformDeepseek:
+			candidates = deepseekServableModels
+		case PlatformMiniMax:
+			candidates = []string{"MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5"}
+		case PlatformOpenCodeGo:
+			candidates = DefaultOpenCodeGoModelIDs()
+		default:
+			candidates = []string{a.providerDefaultTestModel()}
+		}
+		for _, id := range candidates {
+			add(id)
+		}
+	}
+	models := make([]string, 0, len(ids))
+	for id := range ids {
+		models = append(models, id)
+	}
+	slices.Sort(models)
+	return models
 }
 
 // Endpoints 返回指定接入模式的端点；未知模式回落 DefaultMode。

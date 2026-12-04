@@ -11,6 +11,33 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (r *manualChallengeRun) configureTypeSafeChoices(choices []string) error {
+	if r.mode != AccountTestModeTihu {
+		return fmt.Errorf("TypeSafe System One cannot generate HTML or SVG")
+	}
+	if choices == nil && r.prompt == defaultTihuPrompt && r.expected == defaultTihuAnswer {
+		choices = []string{"13", "15", "17", "19", "21"}
+	}
+	if len(choices) < 2 || len(choices) > 32 {
+		return fmt.Errorf("provide between 2 and 32 distinct TypeSafe answer choices")
+	}
+	r.choices = make(map[string]string, len(choices))
+	for _, choice := range choices {
+		choice = strings.TrimSpace(choice)
+		if choice == "" || len(choice) > 128 || strings.ContainsAny(choice, "\r\n") {
+			return fmt.Errorf("each TypeSafe answer choice must be a single line of 1 to 128 bytes")
+		}
+		if _, ok := r.choices[choice]; ok {
+			return fmt.Errorf("TypeSafe answer choices must be distinct")
+		}
+		r.choices[choice] = choice
+	}
+	if _, ok := r.choices[r.expected]; !ok {
+		return fmt.Errorf("the reference answer must be a listed choice")
+	}
+	return nil
+}
+
 const (
 	typeSafeTestDefaultState    = "Sub2API connection test"
 	typeSafeTestQuestionID      = "connection_test"
@@ -40,15 +67,17 @@ func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, accou
 		state = typeSafeTestDefaultState
 	}
 	model := firstNonEmpty(account.GetMappedModel(typesafe.JevLatestModel), typesafe.JevLatestModel)
+	questionID := typeSafeTestQuestionID
+	question := map[string]any{"type": "noul", "instructions": "Is this text a connection test?"}
+	run := manualChallengeFromContext(ctx)
+	if run != nil {
+		questionID = AccountTestModeTihu
+		question = map[string]any{"type": "choice", "instructions": "Solve the question in state and choose its exact answer.", "criteria": run.choices}
+	}
 	payload, err := json.Marshal(map[string]any{
-		"model": model,
-		"state": state,
-		"questions": map[string]any{
-			typeSafeTestQuestionID: map[string]any{
-				"type":         "noul",
-				"instructions": "Is this text a connection test?",
-			},
-		},
+		"model":     model,
+		"state":     state,
+		"questions": map[string]any{questionID: question},
 	})
 	if err != nil {
 		return s.sendErrorAndEnd(c, "Failed to create test payload")
@@ -90,7 +119,26 @@ func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, accou
 	if err != nil {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid System One response: %s", err.Error()))
 	}
-	s.sendEvent(c, TestEvent{Type: "content", Text: truncateString(string(decoded.Body), typeSafeTestMaxPreviewBytes)})
+	text := string(decoded.Body)
+	if run != nil {
+		var result struct {
+			Answers map[string]struct {
+				Type   string `json:"type"`
+				Choice string `json:"choice"`
+			} `json:"answers"`
+		}
+		if err := json.Unmarshal(decoded.Body, &result); err != nil {
+			return s.sendErrorAndEnd(c, "Invalid System One choice response")
+		}
+		answer := result.Answers[questionID]
+		if _, ok := run.choices[answer.Choice]; !ok || answer.Type != "choice" {
+			return s.sendErrorAndEnd(c, "System One did not return one of the configured choices")
+		}
+		text = answer.Choice
+	} else {
+		text = truncateString(text, typeSafeTestMaxPreviewBytes)
+	}
+	s.sendEvent(c, TestEvent{Type: "content", Text: text})
 	s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 	return nil
 }
