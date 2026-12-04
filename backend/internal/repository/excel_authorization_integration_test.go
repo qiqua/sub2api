@@ -32,30 +32,34 @@ func excelTestGrant() service.ExcelGrantRow {
 }
 
 func TestAccountEpochsWithLegacyExtra(t *testing.T) {
-	id := excelTestAccount(t)
 	tx, err := integrationDB.Begin()
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 
-	var quality, excel int64
-	require.NoError(t, tx.QueryRow(`SELECT quality_config_epoch, excel_config_epoch FROM accounts WHERE id=$1`, id).Scan(&quality, &excel))
+	var id, quality, excel int64
+	err = tx.QueryRow(`INSERT INTO accounts (name, platform, type, extra)
+		VALUES ($1, $2, $3, '{"privacy_mode":"private"}')
+		RETURNING id, quality_config_epoch, excel_config_epoch`, t.Name(), service.PlatformAnthropic, service.AccountTypeOAuth).Scan(&id, &quality, &excel)
+	require.NoError(t, err)
 	for _, step := range []struct {
+		platform     string
 		extra        string
 		qualityDelta int64
 		excelChanged bool
 	}{
-		{`"legacy"`, 1, true}, // Removes the fixture's Excel options.
-		{`"legacy"`, 0, false},
-		{`[{"openai_excel_bps":true}]`, 1, false},
-		{`null`, 1, false},
-		{`{"quota_used":1}`, 1, false},
-		{`{"quota_used":2}`, 0, false},
-		{`{"quota_used":2,"openai_excel_bps":true}`, 0, true},
-		{`{"openai_excel_bps":true,"privacy_mode":"private"}`, 1, true},
+		{service.PlatformAnthropic, `"legacy"`, 1, true},
+		{service.PlatformAnthropic, `"legacy"`, 0, false},
+		{service.PlatformAnthropic, `[{"openai_excel_bps":true}]`, 1, false},
+		{service.PlatformAnthropic, `null`, 1, false},
+		{service.PlatformAnthropic, `{"quota_used":1}`, 1, false},
+		{service.PlatformAnthropic, `{"quota_used":2}`, 0, false},
+		{service.PlatformOpenAI, `{"quota_used":2}`, 1, true},
+		{service.PlatformOpenAI, `{"quota_used":2,"openai_excel_bps":true}`, 0, true},
+		{service.PlatformOpenAI, `{"openai_excel_bps":true,"privacy_mode":"private"}`, 1, true},
 	} {
 		var nextQuality, nextExcel int64
-		err := tx.QueryRow(`UPDATE accounts SET extra=$2::jsonb WHERE id=$1
-			RETURNING quality_config_epoch, excel_config_epoch`, id, step.extra).Scan(&nextQuality, &nextExcel)
+		err := tx.QueryRow(`UPDATE accounts SET platform=$2, extra=$3::jsonb WHERE id=$1
+			RETURNING quality_config_epoch, excel_config_epoch`, id, step.platform, step.extra).Scan(&nextQuality, &nextExcel)
 		require.NoError(t, err, "extra=%s", step.extra)
 		require.Equal(t, quality+step.qualityDelta, nextQuality, "quality epoch for extra=%s", step.extra)
 		if step.excelChanged {
