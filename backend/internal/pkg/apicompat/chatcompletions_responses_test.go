@@ -1843,7 +1843,7 @@ func TestResponsesToolItemDonePreservesArgumentStreams(t *testing.T) {
 	for _, itemType := range []string{"function_call", "custom_tool_call"} {
 		for _, tc := range []struct {
 			name, delta, completed, want string
-			argsDone                    bool
+			argsDone                     bool
 		}{
 			{"no deltas", "", `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},
 			{"partial deltas", `{"path":`, `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},

@@ -869,7 +869,7 @@ func TestStreamingToolCallOutputItemDoneCarriesArguments(t *testing.T) {
 func TestStreamingToolItemDoneKeepsDeliveredArguments(t *testing.T) {
 	for _, tc := range []struct {
 		name, itemType, tool, input, want string
-		streamed                        bool
+		streamed                          bool
 	}{
 		{"normal deltas", "function_call", "read", `{"path":"notes.md"}`, `{"path":"notes.md"}`, true},
 		{"Read sanitization", "function_call", "Read", `{"file_path":"notes.md","pages":""}`, `{"file_path":"notes.md"}`, false},
