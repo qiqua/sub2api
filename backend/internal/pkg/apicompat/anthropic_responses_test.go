@@ -835,6 +835,126 @@ func TestStreamingToolCallDoneWithoutDeltaEmitsArguments(t *testing.T) {
 	assert.Equal(t, "content_block_stop", events[1].Type)
 }
 
+func TestStreamingToolCallOutputItemDoneCarriesArguments(t *testing.T) {
+	state := NewResponsesEventToAnthropicState()
+
+	ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{
+		Type:     "response.created",
+		Response: &ResponsesResponse{ID: "resp_read_done", Model: "gemini-4-carbon"},
+	}, state)
+	events := ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{
+		Type:        "response.output_item.added",
+		OutputIndex: 0,
+		Item:        &ResponsesOutput{Type: "function_call", CallID: "call_read", Name: "read"},
+	}, state)
+	require.Len(t, events, 1)
+
+	events = ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{
+		Type:        "response.output_item.done",
+		OutputIndex: 0,
+		Item: &ResponsesOutput{
+			Type:      "function_call",
+			CallID:    "call_read",
+			Name:      "read",
+			Arguments: `{"path":"AGENTS.md","i":"Read the file"}`,
+		},
+	}, state)
+	require.Len(t, events, 2)
+	assert.Equal(t, "content_block_delta", events[0].Type)
+	assert.Equal(t, "input_json_delta", events[0].Delta.Type)
+	assert.JSONEq(t, `{"path":"AGENTS.md","i":"Read the file"}`, events[0].Delta.PartialJSON)
+	assert.Equal(t, "content_block_stop", events[1].Type)
+}
+
+func TestStreamingToolItemDoneKeepsDeliveredArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name, itemType, tool, input, want string
+		streamed                        bool
+	}{
+		{"normal deltas", "function_call", "read", `{"path":"notes.md"}`, `{"path":"notes.md"}`, true},
+		{"Read sanitization", "function_call", "Read", `{"file_path":"notes.md","pages":""}`, `{"file_path":"notes.md"}`, false},
+		{"custom freeform", "custom_tool_call", "exec", "dir /b", `{"input":"dir /b"}`, false},
+		{"custom object", "custom_tool_call", "exec", `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := NewResponsesEventToAnthropicState()
+			var received string
+			stops := 0
+			feed := func(evt ResponsesStreamEvent) {
+				for _, event := range ResponsesEventToAnthropicEvents(&evt, state) {
+					if event.Delta != nil && event.Delta.Type == "input_json_delta" {
+						received += event.Delta.PartialJSON
+					}
+					if event.Type == "content_block_stop" {
+						stops++
+					}
+				}
+			}
+			feed(ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: 2,
+				Item: &ResponsesOutput{Type: tc.itemType, CallID: "call_read", Name: tc.tool}})
+			if tc.streamed {
+				feed(ResponsesStreamEvent{Type: "response.function_call_arguments.delta", OutputIndex: 2, Delta: tc.input})
+				feed(ResponsesStreamEvent{Type: "response.function_call_arguments.done", OutputIndex: 2, Arguments: tc.input})
+			}
+			item := &ResponsesOutput{Type: tc.itemType, CallID: "call_read", Name: tc.tool, Arguments: tc.input}
+			if tc.itemType == "custom_tool_call" {
+				item.Arguments, item.Input = "", tc.input
+			}
+			feed(ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 2, Item: item})
+			feed(ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 2, Item: item})
+			require.JSONEq(t, tc.want, received)
+			require.Equal(t, 1, stops)
+		})
+	}
+}
+
+func TestStreamingToolItemDoneIgnoresOtherTool(t *testing.T) {
+	state := NewResponsesEventToAnthropicState()
+	for idx, name := range []string{"first", "second"} {
+		ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: idx,
+			Item: &ResponsesOutput{Type: "function_call", CallID: name, Name: name}}, state)
+	}
+	for _, idx := range []int{0, 99} {
+		events := ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: idx,
+			Item: &ResponsesOutput{Type: "function_call", CallID: "first", Name: "first", Arguments: `{"wrong":true}`}}, state)
+		require.Empty(t, events)
+	}
+	events := ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 1,
+		Item: &ResponsesOutput{Type: "function_call", CallID: "second", Name: "second", Arguments: `{"right":true}`}}, state)
+	require.Len(t, events, 2)
+	require.JSONEq(t, `{"right":true}`, events[0].Delta.PartialJSON)
+	require.Equal(t, "content_block_stop", events[1].Type)
+}
+
+func TestStreamingCustomInputDoneIgnoresOtherTool(t *testing.T) {
+	for name, streamed := range map[string]bool{"no delta": false, "with delta": true} {
+		t.Run(name, func(t *testing.T) {
+			state := NewResponsesEventToAnthropicState()
+			state.XAIServerSideSearch = true
+			ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: 0,
+				Item: &ResponsesOutput{Type: "custom_tool_call", CallID: "xs_1", Name: "search"}}, state)
+			ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: 1,
+				Item: &ResponsesOutput{Type: "custom_tool_call", CallID: "call_first", Name: "exec"}}, state)
+			events := ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.custom_tool_call_input.done", OutputIndex: 1, Input: "dir"}, state)
+			require.Len(t, events, 2)
+			require.JSONEq(t, `{"input":"dir"}`, events[0].Delta.PartialJSON)
+			ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: 2,
+				Item: &ResponsesOutput{Type: "function_call", CallID: "call_second", Name: "read"}}, state)
+			if streamed {
+				ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.function_call_arguments.delta", OutputIndex: 2, Delta: `{"path":"notes.md"}`}, state)
+			}
+			for _, idx := range []int{0, 1, 99} {
+				events = ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.custom_tool_call_input.done", OutputIndex: idx, Input: "wrong"}, state)
+				require.Empty(t, events)
+			}
+			events = ResponsesEventToAnthropicEvents(&ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 2,
+				Item: &ResponsesOutput{Type: "function_call", CallID: "call_second", Name: "read", Arguments: `{"path":"notes.md"}`}}, state)
+			require.NotEmpty(t, events)
+			require.Equal(t, "content_block_stop", events[len(events)-1].Type)
+		})
+	}
+}
+
 func TestStreamingReadToolStreamsDeltas(t *testing.T) {
 	state := NewResponsesEventToAnthropicState()
 

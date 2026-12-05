@@ -280,7 +280,7 @@ func ResponsesEventToAnthropicEvents(
 		// custom/freeform 工具的输入增量与 function_call 参数增量同形。
 		"response.custom_tool_call_input.delta":
 		return resToAnthHandleFuncArgsDelta(evt, state)
-	case "response.function_call_arguments.done":
+	case "response.function_call_arguments.done", "response.custom_tool_call_input.done":
 		return resToAnthHandleFuncArgsDone(evt, state)
 	case "response.output_item.done":
 		return resToAnthHandleOutputItemDone(evt, state)
@@ -591,6 +591,12 @@ func resToAnthHandleFuncArgsDelta(evt *ResponsesStreamEvent, state *ResponsesEve
 }
 
 func resToAnthHandleFuncArgsDone(evt *ResponsesStreamEvent, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
+	if evt.Type == "response.custom_tool_call_input.done" {
+		blockIdx, known := state.OutputIndexToBlockIdx[evt.OutputIndex]
+		if !known || !state.ContentBlockOpen || state.CurrentBlockType != "tool_use" || blockIdx != state.ContentBlockIndex {
+			return nil
+		}
+	}
 	if !state.ContentBlockOpen {
 		return nil
 	}
@@ -599,6 +605,9 @@ func resToAnthHandleFuncArgsDone(evt *ResponsesStreamEvent, state *ResponsesEven
 	}
 
 	raw := evt.Arguments
+	if evt.Type == "response.custom_tool_call_input.done" {
+		raw = string(anthropicToolUseInput("custom_tool_call", state.CurrentToolName, evt.Input))
+	}
 	if raw == "" {
 		raw = state.CurrentToolArgs
 	}
@@ -668,20 +677,33 @@ func resToAnthHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEv
 		return nil
 	}
 
-	// Handle web_search_call → synthesize server_tool_use + web_search_tool_result blocks.
 	if evt.Item.Type == "web_search_call" && evt.Item.Status == "completed" {
 		return resToAnthHandleWebSearchDone(evt, state)
 	}
-	// The native tool_search_call carries its arguments only on done.
 	if evt.Item.Type == "tool_search_call" {
 		return resToAnthHandleToolSearchDone(evt, state)
 	}
 
-	// Capture encrypted_content on reasoning item done (often only present here).
 	if evt.Item.Type == "reasoning" {
 		if sig := strings.TrimSpace(evt.Item.EncryptedContent); sig != "" {
 			state.PendingThinkingSignature = sig
 		}
+	}
+
+	if evt.Item.Type == "function_call" || evt.Item.Type == "custom_tool_call" {
+		blockIdx, known := state.OutputIndexToBlockIdx[evt.OutputIndex]
+		if !known || !state.ContentBlockOpen || state.CurrentBlockType != "tool_use" || blockIdx != state.ContentBlockIndex {
+			return nil
+		}
+		completed := *evt
+		if evt.Item.Type == "function_call" {
+			completed.Type = "response.function_call_arguments.done"
+			completed.Arguments = evt.Item.Arguments
+		} else {
+			completed.Type = "response.custom_tool_call_input.done"
+			completed.Input = evt.Item.Input
+		}
+		return resToAnthHandleFuncArgsDone(&completed, state)
 	}
 
 	if state.ContentBlockOpen {

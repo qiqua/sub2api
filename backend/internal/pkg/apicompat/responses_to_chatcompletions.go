@@ -172,6 +172,8 @@ func ResponsesEventToChatChunks(evt *ResponsesStreamEvent, state *ResponsesEvent
 		return resToChatHandleRefusalDelta(evt, state)
 	case "response.output_item.added":
 		return resToChatHandleOutputItemAdded(evt, state)
+	case "response.output_item.done":
+		return resToChatHandleOutputItemDone(evt, state)
 	case "response.function_call_arguments.delta",
 		// custom/freeform 工具（如新版 apply_patch）的输入增量与 function_call 参数增量同形，
 		// 均按 OutputIndex 累加到对应工具调用。
@@ -193,6 +195,25 @@ func ResponsesEventToChatChunks(evt *ResponsesStreamEvent, state *ResponsesEvent
 	default:
 		return nil
 	}
+}
+
+func resToChatHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
+	if evt.Item == nil {
+		return nil
+	}
+
+	completed := *evt
+	switch evt.Item.Type {
+	case "function_call":
+		completed.Type = "response.function_call_arguments.done"
+		completed.Arguments = evt.Item.Arguments
+	case "custom_tool_call":
+		completed.Type = "response.custom_tool_call_input.done"
+		completed.Input = evt.Item.Input
+	default:
+		return nil
+	}
+	return resToChatHandleFuncArgsDone(&completed, state)
 }
 
 // FinalizeResponsesChatStream emits a final chunk with finish_reason if the
@@ -556,9 +577,7 @@ func NewBufferedResponseAccumulator() *BufferedResponseAccumulator {
 	}
 }
 
-// ProcessEvent inspects a single Responses SSE event and accumulates any
-// content it carries. Only delta events that contribute to the final output
-// are handled; all other event types are silently ignored.
+// ProcessEvent accumulates deltas and tool arguments carried only on final items.
 func (a *BufferedResponseAccumulator) ProcessEvent(event *ResponsesStreamEvent) {
 	switch event.Type {
 	case "response.output_text.delta":
@@ -601,8 +620,25 @@ func (a *BufferedResponseAccumulator) ProcessEvent(event *ResponsesStreamEvent) 
 			}
 		}
 	case "response.output_item.done":
-		if event.Item != nil && event.Item.Type == "tool_search_call" {
+		if event.Item == nil {
+			break
+		}
+		if event.Item.Type == "tool_search_call" {
 			a.toolSearchCalls = append(a.toolSearchCalls, *event.Item)
+			break
+		}
+		if event.Item.Type != "function_call" && event.Item.Type != "custom_tool_call" {
+			break
+		}
+		if idx, ok := a.outputIndexToFuncIdx[event.OutputIndex]; ok {
+			args := event.Item.Arguments
+			if event.Item.Type == "custom_tool_call" {
+				args = event.Item.Input
+			}
+			current := a.funcCalls[idx].Args.String()
+			if args != "" && strings.HasPrefix(args, current) && args != current {
+				_, _ = a.funcCalls[idx].Args.WriteString(args[len(current):])
+			}
 		}
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 		if event.Delta != "" {

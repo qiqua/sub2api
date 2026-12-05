@@ -1788,6 +1788,111 @@ func TestResponsesEventToChatChunks_FunctionArgumentsDoneWithoutDeltas(t *testin
 	assert.Equal(t, `{"id":1}`, chunks[0].Choices[0].Delta.ToolCalls[0].Function.Arguments)
 }
 
+func TestResponsesEventToChatChunks_OutputItemDoneCarriesArguments(t *testing.T) {
+	state := NewResponsesEventToChatState()
+	state.Model = "gemini-4-carbon"
+	state.SentRole = true
+
+	chunks := ResponsesEventToChatChunks(&ResponsesStreamEvent{
+		Type:        "response.output_item.added",
+		OutputIndex: 0,
+		Item:        &ResponsesOutput{Type: "function_call", CallID: "call_read", Name: "read"},
+	}, state)
+	require.Len(t, chunks, 1)
+
+	chunks = ResponsesEventToChatChunks(&ResponsesStreamEvent{
+		Type:        "response.output_item.done",
+		OutputIndex: 0,
+		Item: &ResponsesOutput{
+			Type:      "function_call",
+			CallID:    "call_read",
+			Name:      "read",
+			Arguments: `{"path":"AGENTS.md","i":"Read the file"}`,
+		},
+	}, state)
+	require.Len(t, chunks, 1)
+	require.Len(t, chunks[0].Choices[0].Delta.ToolCalls, 1)
+	assert.Equal(t, `{"path":"AGENTS.md","i":"Read the file"}`, chunks[0].Choices[0].Delta.ToolCalls[0].Function.Arguments)
+}
+
+func TestBufferedResponseAccumulator_OutputItemDoneCarriesArguments(t *testing.T) {
+	acc := NewBufferedResponseAccumulator()
+	acc.ProcessEvent(&ResponsesStreamEvent{
+		Type:        "response.output_item.added",
+		OutputIndex: 0,
+		Item:        &ResponsesOutput{Type: "function_call", CallID: "call_read", Name: "read"},
+	})
+	acc.ProcessEvent(&ResponsesStreamEvent{
+		Type:        "response.output_item.done",
+		OutputIndex: 0,
+		Item: &ResponsesOutput{
+			Type:      "function_call",
+			CallID:    "call_read",
+			Name:      "read",
+			Arguments: `{"path":"AGENTS.md","i":"Read the file"}`,
+		},
+	})
+
+	output := acc.BuildOutput()
+	require.Len(t, output, 1)
+	assert.Equal(t, `{"path":"AGENTS.md","i":"Read the file"}`, output[0].Arguments)
+}
+
+func TestResponsesToolItemDonePreservesArgumentStreams(t *testing.T) {
+	for _, itemType := range []string{"function_call", "custom_tool_call"} {
+		for _, tc := range []struct {
+			name, delta, completed, want string
+			argsDone                    bool
+		}{
+			{"no deltas", "", `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},
+			{"partial deltas", `{"path":`, `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},
+			{"complete deltas", `{"path":"notes.md"}`, `{"path":"notes.md"}`, `{"path":"notes.md"}`, false},
+			{"arguments done", "", `{"path":"notes.md"}`, `{"path":"notes.md"}`, true},
+			{"conflicting snapshot", `{"path":"old.md"}`, `{"path":"new.md"}`, `{"path":"old.md"}`, false},
+			{"empty snapshot", `{"path":"notes.md"}`, "", `{"path":"notes.md"}`, false},
+			{"freeform input", "", "dir /b", "dir /b", false},
+		} {
+			t.Run(itemType+"/"+tc.name, func(t *testing.T) {
+				state := NewResponsesEventToChatState()
+				acc := NewBufferedResponseAccumulator()
+				var received strings.Builder
+				feed := func(evt ResponsesStreamEvent) {
+					acc.ProcessEvent(&evt)
+					for _, chunk := range ResponsesEventToChatChunks(&evt, state) {
+						for _, choice := range chunk.Choices {
+							for _, call := range choice.Delta.ToolCalls {
+								require.Equal(t, 0, *call.Index)
+								_, _ = received.WriteString(call.Function.Arguments)
+							}
+						}
+					}
+				}
+				feed(ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: 2,
+					Item: &ResponsesOutput{Type: itemType, CallID: "call_read", Name: "read"}})
+				deltaType, doneType := "response.function_call_arguments.delta", "response.function_call_arguments.done"
+				item := &ResponsesOutput{Type: itemType, CallID: "call_read", Name: "read", Arguments: tc.completed}
+				if itemType == "custom_tool_call" {
+					deltaType, doneType = "response.custom_tool_call_input.delta", "response.custom_tool_call_input.done"
+					item.Arguments, item.Input = "", tc.completed
+				}
+				if tc.delta != "" {
+					feed(ResponsesStreamEvent{Type: deltaType, OutputIndex: 2, Delta: tc.delta})
+				}
+				if tc.argsDone {
+					feed(ResponsesStreamEvent{Type: doneType, OutputIndex: 2, Arguments: tc.completed, Input: tc.completed})
+				}
+				feed(ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 2, Item: item})
+				feed(ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 2, Item: item})
+				feed(ResponsesStreamEvent{Type: "response.output_item.done", OutputIndex: 99, Item: item})
+				require.Equal(t, tc.want, received.String())
+				output := acc.BuildOutput()
+				require.Len(t, output, 1)
+				require.Equal(t, tc.want, output[0].Arguments)
+			})
+		}
+	}
+}
+
 func TestResponsesEventToChatChunks_FunctionArgumentsDoneDoesNotDuplicateDeltas(t *testing.T) {
 	state := NewResponsesEventToChatState()
 	state.Model = "gpt-5-codex"
