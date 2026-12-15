@@ -3191,6 +3191,29 @@ func TestOpenAIAccountRuntimeStats_AutoHealthSuccessResetsFailureStreak(t *testi
 	require.Equal(t, int64(1), decision.consecutiveFailures)
 }
 
+func TestShouldCountOpenAIAccountScheduleFailure(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "client canceled", err: context.Canceled},
+		{name: "client deadline", err: context.DeadlineExceeded},
+		{name: "client disconnect", err: &UpstreamFailoverError{StatusCode: 499}},
+		{name: "bad request", err: &UpstreamFailoverError{StatusCode: 400}},
+		{name: "not found", err: &UpstreamFailoverError{StatusCode: 404}},
+		{name: "unprocessable request", err: &UpstreamFailoverError{StatusCode: 422}},
+		{name: "server failure", err: &UpstreamFailoverError{StatusCode: 503}, want: true},
+		{name: "credential failure", err: &UpstreamFailoverError{StatusCode: 401}, want: true},
+		{name: "rate limited", err: &UpstreamFailoverError{StatusCode: 429}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, shouldCountOpenAIAccountScheduleFailure(tt.err))
+		})
+	}
+}
+
 func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionSticky_ForceHTTP(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(1010)

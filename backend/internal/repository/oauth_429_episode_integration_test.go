@@ -75,7 +75,7 @@ func TestOAuth429EpisodeSamplingAndConfirmedHistory(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, r)
 		r.HTTPStatus, r.Verdict, r.ResultID = 429, "rate_limited", uuid.NewString()
-		require.NoError(t, f.db.QueryRow(`SELECT clock_timestamp()`).Scan(&r.FinishedAt))
+		r.FinishedAt = time.Now().UTC().Add(time.Hour)
 		require.NoError(t, f.repo.FinishRun(ctx, *claim, *r))
 	}
 	require.NoError(t, f.repo.Complete(ctx, *claim))
@@ -92,6 +92,24 @@ func TestOAuth429EpisodeSamplingAndConfirmedHistory(t *testing.T) {
 	require.NoError(t, f.db.QueryRow(`SELECT concurrency,(SELECT count(*) FROM account_action_audit WHERE source='oauth_429' AND account_id=$1) FROM accounts WHERE id=$1`, f.account.ID).Scan(&concurrency, &count))
 	require.Equal(t, 1, concurrency)
 	require.Equal(t, 1, count)
+}
+
+
+func TestOAuth429FinishRunUsesDatabaseClock(t *testing.T) {
+	f := newOAuth429EpisodeFixture(t)
+	ctx := context.Background()
+	claim := f.trigger(t)
+	r, err := f.repo.StartRun(ctx, *claim)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+	r.HTTPStatus, r.Verdict, r.ResultID = 200, "success", "caller-result"
+	r.FinishedAt = time.Now().UTC().Add(24 * time.Hour)
+	require.NoError(t, f.repo.FinishRun(ctx, *claim, *r))
+	rows, err := f.repo.History(ctx, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.True(t, rows[0].Runs[0].FinishedAt.Before(time.Now().UTC().Add(time.Second)))
+
 }
 
 func TestOAuth429ExpiredLeaseNeverReplaysReservedRun(t *testing.T) {

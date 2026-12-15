@@ -109,7 +109,7 @@ func (e *openAIWSHandshakeError) Unwrap() error {
 }
 
 // coder/websocket returns only a 1024-byte diagnostic prefix after a failed
-// upgrade. Capture complete candidate bodies before that truncation while
+// upgrade. Capture a bounded candidate prefix before that truncation while
 // leaving successful upgrades' bidirectional bodies untouched.
 type openAIWSHandshakeTransport struct {
 	base http.RoundTripper
@@ -121,13 +121,14 @@ func (t *openAIWSHandshakeTransport) RoundTrip(req *http.Request) (*http.Respons
 	if err != nil || resp == nil || resp.Body == nil || !contextRejectionStatusEligible(resp.StatusCode) {
 		return resp, err
 	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
-	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	if readErr == nil && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(body))) {
-		t.body = body
-	}
-	return resp, nil
+body, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
+_ = resp.Body.Close()
+resp.Body = io.NopCloser(bytes.NewReader(body))
+if len(body) > upstreamContextEvidenceLimit {
+	body = body[:upstreamContextEvidenceLimit]
+}
+t.body = body
+return resp, nil
 }
 
 type openAIWSProxyClientEntry struct {

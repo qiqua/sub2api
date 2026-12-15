@@ -1242,7 +1242,7 @@ var gatewayModelAliases = map[string]string{
 	"dmodel":        "deepseek-v4-pro",   // qoder-cn/dmodel  → DeepSeek-V4-Pro
 	"gmodel":        "glm-5.3",           // qoder-cn/gmodel  → GLM-5.3
 	"gfmodel":       "glm-5.3-flash",     // qoder-cn/gfmodel → GLM-5.3-Flash
-	"kmodel_latest": "kimi-k3",           // qoder-cn/kmodel_latest → Kimi-K3.1-Pro
+	"kmodel_latest": "kimi-k3.1-pro",     // qoder-cn/kmodel_latest → Kimi-K3.1-Pro
 	"kmodel":        "kimi-k2.6",         // qoder-cn/kmodel  → Kimi-K2.8-Preview
 	"mmodel":        "minimax-m3",        // qoder-cn/mmodel  → MiniMax-M3.1-Flash
 }
@@ -2214,6 +2214,9 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 		return nil, err
 	}
 
+	if channelPricing == nil {
+		pricing = applyDeepSeekPeakPricing(model, pricing, time.Time{})
+	}
 	return s.computeTokenBreakdown(pricing, tokens, rateMultiplier, serviceTier, longContextBillingEnabled), nil
 }
 

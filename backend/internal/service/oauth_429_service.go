@@ -151,49 +151,59 @@ func (s *OAuth429Service) processNext(ctx context.Context) error {
 	if !t.NeedsAnotherRun() {
 		return s.repo.Complete(ctx, *t)
 	}
-	if t.Revision != s.enabledRevision.Load() || t.NextRunAt.After(time.Now()) || t.Endpoint == oauth429Compact && t.CompactFallback != s.compactFallback {
-		return nil
+	if t.Revision != s.enabledRevision.Load() || t.Endpoint == oauth429Compact && t.CompactFallback != s.compactFallback {
+		return deferOAuth429Claim(s.repo, *t)
+	}
+	if s.accounts == nil {
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	a, err := s.accounts.GetByID(ctx, t.AccountID)
 	if err != nil {
-		return err
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	if a == nil || a.ID != t.AccountID || !OAuth429RouteMatches(a, t.RequestModel, t.Model, t.Endpoint, t.CompactFallback) || t.RouteHash == "" || OAuth429RouteHash(a) != t.RouteHash {
-		return nil
+		return deferOAuth429Claim(s.repo, *t)
+	}
+	if s.probe == nil || s.slots == nil {
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	if s.probe.openaiGatewayService != nil {
 		ctx = s.probe.openaiGatewayService.withOpenAIQuotaAutoPauseContext(ctx)
 	}
 	if !OAuth429ProbeAllowed(ctx, a, t.RequestModel, t.Model) {
-		return nil
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	if err := authorizeQualityProbe(ctx, s.accounts, a, t.Model, nil); err != nil {
-		return err
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	slot, err := s.slots.AcquireAccountSlot(ctx, a.ID, a.Concurrency)
-	if err != nil || slot == nil || !slot.Acquired {
-		return err
+	if err != nil {
+		return deferOAuth429Claim(s.repo, *t)
+	}
+	if slot == nil || !slot.Acquired {
+		return deferOAuth429Claim(s.repo, *t)
 	}
 	defer slot.ReleaseFunc()
 	r, err := s.repo.StartRun(ctx, *t)
 	if err != nil || r == nil {
 		return err
 	}
-	// Reservation is durable before dispatch. A lost response or a failed write
-	// leaves this reservation unknown and recovery must never send it again.
+	// Reservation is durable before dispatch. Any later outcome is finalized as
+	// unknown rather than making a second dispatch.
 	if !time.Now().Before(t.ExpiresAt) || !time.Now().Before(t.LeaseUntil) {
-		return nil
-	}
-	deadline := t.ExpiresAt
-	if t.LeaseUntil.Before(deadline) {
-		deadline = t.LeaseUntil
-	}
-	probeCtx, stop := context.WithDeadline(ctx, deadline)
-	r.HTTPStatus, r.RetryAt, r.Verdict = s.probe.ProbeOAuth429Native(probeCtx, a, t.Model, t.Endpoint)
-	if probeCtx.Err() != nil {
 		r.Verdict = "unknown"
+	} else {
+		deadline := t.ExpiresAt
+		if t.LeaseUntil.Before(deadline) {
+			deadline = t.LeaseUntil
+		}
+		probeCtx, stop := context.WithDeadline(ctx, deadline)
+		r.HTTPStatus, r.RetryAt, r.Verdict = s.probe.ProbeOAuth429Native(probeCtx, a, t.Model, t.Endpoint)
+		if probeCtx.Err() != nil {
+			r.Verdict = "unknown"
+		}
+		stop()
 	}
-	stop()
 	r.ResultID = uuid.NewString()
 	r.FinishedAt = time.Now().UTC()
 	if err := s.repo.FinishRun(ctx, *t, *r); err != nil {
@@ -204,6 +214,12 @@ func (s *OAuth429Service) processNext(ctx context.Context) error {
 		return nil
 	}
 	return s.repo.Complete(ctx, *t)
+}
+
+func deferOAuth429Claim(repo OAuth429Repository, task OAuth429Task) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return repo.DeferClaim(ctx, task)
 }
 
 func OAuth429ProbeAllowed(ctx context.Context, a *Account, requested, model string) bool {

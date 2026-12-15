@@ -232,6 +232,11 @@ func (s *ExcelAuthorizationService) Begin(ctx context.Context, id, actor int64, 
 }
 
 func excelProviderContext(ctx context.Context, a *Account) (context.Context, error) {
+	// A request-pinned BPS exit is authoritative even when the account's legacy
+	// proxy relation is stale or absent.
+	if _, ok := BPSPinnedExit(ctx, a.ID); ok {
+		return excelProviderProxyContext(ctx, a.ID, ""), nil
+	}
 	var proxy string
 	if a.ProxyID != nil && *a.ProxyID > 0 {
 		if a.Proxy == nil || a.Proxy.ID != *a.ProxyID {
@@ -439,5 +444,14 @@ func (s *ExcelAuthorizationService) usableGrant(ctx context.Context, a *Account,
 		grant = s.grant(next, saved)
 		return nil
 	})
+	if errors.Is(err, ErrExcelConflict) {
+		latest, loadErr := s.store.Load(ctx, a.ID)
+		if loadErr == nil && latest != nil && latest.State == row.State && latest.Fence == row.Fence {
+			current, tokenErr := s.readTokens(a, latest)
+			if tokenErr == nil && current.ExpiresAt.After(time.Now()) {
+				return s.grant(current, latest), nil
+			}
+		}
+	}
 	return grant, err
 }

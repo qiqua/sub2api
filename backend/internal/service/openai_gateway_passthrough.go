@@ -2260,7 +2260,6 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	semanticOutputSeen := false
 	capacityFailoverSuppressedLogged := false
 	failedMessage := ""
-	clientOutputStarted := false
 	firstOutputEventInProgress := false
 	codexFailureTerminal := account != nil && account.Platform == PlatformOpenAI
 	failureDelivered := false
@@ -2308,13 +2307,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	// compact 标记，而这里是普通 /v1/responses 透传。走到这一行时上游已回
 	// text/event-stream、SSE 响应头也已设好，处于流式上下文是确定的。
 	stopKeepalive := func() {}
-	if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
+	if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 && (!guardFirstOutput || !isExplicitOpenAICompactContext(c)) {
+		if guardFirstOutput {
+			applyAttemptResponseHeaders()
+		}
 		stopKeepalive = startOpenAISSEKeepalive(c,
 			time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second)
 	}
-	// 任何返回路径都要停拍。Stop 与心跳 goroutine 之间有互斥锁，
-	// 返回后不会再有字节写出。
-	defer stopKeepalive()
 	// flushPending 表示已写入但未到 SSE 空行边界的脏状态；defer 兜底函数退出前的残留，断连后不再 Flush。
 	flushPending := false
 	pendingSSEEventType := ""
@@ -2386,8 +2385,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 			imageOutputSizes: imageCounter.Sizes(),
 		}
 	}
-	var firstOutputSeen atomic.Bool
-	var firstOutputTimeoutFired atomic.Bool
+	var firstOutputState atomic.Uint32
 	var firstOutputTimer *time.Timer
 	if firstOutputTimeout > 0 {
 		remaining := time.Until(firstOutputDeadline)
@@ -2395,21 +2393,18 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 			remaining = time.Nanosecond
 		}
 		firstOutputTimer = time.AfterFunc(remaining, func() {
-			if firstOutputSeen.Load() {
-				return
+			if firstOutputState.CompareAndSwap(0, 2) {
+				_ = resp.Body.Close()
 			}
-			firstOutputTimeoutFired.Store(true)
-			_ = resp.Body.Close()
 		})
 		defer firstOutputTimer.Stop()
 	}
 	stopFirstOutputTimer := func() {
-		firstOutputSeen.Store(true)
+		firstOutputState.CompareAndSwap(0, 1)
 		firstOutputScanGuard.Store(false)
-		if firstOutputTimer == nil {
-			return
+		if firstOutputTimer != nil {
+			firstOutputTimer.Stop()
 		}
-		firstOutputTimer.Stop()
 	}
 	streamInterval := time.Duration(0)
 	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
@@ -2452,7 +2447,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 		streamWatchActive.Store(true)
 	}
 	markFirstUpstreamSSESeen := func() {
-		if firstOutputSeen.Load() {
+		if firstOutputState.Load() != 0 {
 			return
 		}
 		stopFirstOutputTimer()
@@ -2746,10 +2741,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 			break
 		}
 	}
-	if guardFirstOutput && firstOutputEventInProgress {
-		markFirstUpstreamSSESeen()
-	}
-	if firstOutputTimeoutFired.Load() && !firstOutputSeen.Load() {
+	if guardFirstOutput && firstOutputState.Load() == 2 {
 		return resultWithUsage(), s.newOpenAIFirstOutputTimeoutError(
 			ctx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),
 			startTime, originalModel, reasoningEffort,
@@ -2778,7 +2770,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 		if sawFailedEvent {
 			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
 		}
-		if errors.Is(err, errOpenAIFirstOutputScannerLimit) && firstTokenMs == nil {
+		if errors.Is(err, errOpenAIFirstOutputScannerLimit) && firstTokenMs == nil && !openAIStreamClientOutputStarted(c, clientOutputStarted) {
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] SSE token exceeded guarded first-output limit: account=%d limit=%d error=%v", account.ID, openAIFirstOutputStageMaxBytes+openAIFirstOutputScannerFramingAllowance, err)
 			failoverErr := s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI SSE line exceeds guarded first-output limit")
 			failoverErr.SafeToFailoverAfterWrite = true
@@ -2789,7 +2781,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 		}
 		if errors.Is(err, bufio.ErrTooLong) {
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, err)
-			if guardFirstOutput && firstTokenMs == nil {
+			if guardFirstOutput && firstTokenMs == nil && !openAIStreamClientOutputStarted(c, clientOutputStarted) {
 				failoverErr := s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI SSE line exceeds guarded first-output limit")
 				failoverErr.SafeToFailoverAfterWrite = true
 				return resultWithUsage(), failoverErr

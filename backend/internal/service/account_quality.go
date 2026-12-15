@@ -222,11 +222,15 @@ func (s *ScheduledTestService) runQuality(ctx context.Context, p *ScheduledTestP
 	probeCtx, cancel := context.WithTimeout(withAccountQualityProbeRun(ctx, run), 90*time.Second)
 	defer cancel()
 	round := s.qualityProbe.ProbeAccountQuality(probeCtx, run.AccountID, run.RequestedModel, run.QuizVersion)
+	finishCtx := ctx
 	if probeCtx.Err() != nil {
 		// Cancellation is evidence of neither correctness nor failure. Never submit a late action.
 		round.Verdict = "unknown"
+		var finishCancel context.CancelFunc
+		finishCtx, finishCancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer finishCancel()
 	}
-	if err := store.FinishQuality(ctx, run, round); err != nil {
+	if err := store.FinishQuality(finishCtx, run, round); err != nil {
 		return nil, err
 	}
 	return run, nil

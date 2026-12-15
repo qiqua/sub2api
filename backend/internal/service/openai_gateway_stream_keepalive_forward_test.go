@@ -215,3 +215,32 @@ func TestOpenAINativeStreamKeepaliveDoesNotResetFirstOutputTimeout(t *testing.T)
 	require.NotContains(t, rec.Body.String(), "resp_paced")
 	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c))
 }
+
+
+func TestOpenAINativeStreamKeepsAliveAfterPreambleBeforeVisibleOutput(t *testing.T) {
+	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeVisible, expiresAt: time.Now().Add(time.Minute).UnixNano()})
+	t.Cleanup(func() {
+		gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeSemantic, expiresAt: time.Now().Add(time.Minute).UnixNano()})
+	})
+	pr, pw := io.Pipe()
+	body := &keepaliveForwardBody{ReadCloser: pr, closed: make(chan struct{})}
+	go func() {
+		defer func() { _ = pw.Close() }()
+		_, _ = pw.Write([]byte("data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_reasoning\"}}\n\n"))
+		_, _ = pw.Write([]byte("data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_reasoning\"}}\n\n"))
+		select {
+		case <-body.closed:
+		case <-time.After(1200 * time.Millisecond):
+		}
+	}()
+	svc := newKeepaliveForwardService(3)
+	svc.cfg.Gateway.StreamKeepaliveInterval = 1
+	svc.cfg.Gateway.OpenAIFirstOutputFailoverEnabled = true
+	c, rec := newKeepaliveForwardContext()
+	_, _ = svc.handleStreamingResponse(c.Request.Context(), &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"X-Request-Id": []string{"request-reasoning"}},
+		Body:       body,
+	}, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
+	require.Contains(t, rec.Body.String(), ":\n\n")
+}

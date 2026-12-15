@@ -163,6 +163,7 @@ type OAuth429Repository interface {
 	History(context.Context, int, int) ([]OAuth429Task, error)
 	Observe(context.Context, OAuth429Observation) error
 	Claim(context.Context) (*OAuth429Task, error)
+	DeferClaim(context.Context, OAuth429Task) error
 	StartRun(context.Context, OAuth429Task) (*OAuth429Run, error)
 	FinishRun(context.Context, OAuth429Task, OAuth429Run) error
 	Complete(context.Context, OAuth429Task) error

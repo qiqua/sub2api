@@ -6,9 +6,9 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
-
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,6 +107,71 @@ func (f *bpsPoolFixture) active(t *testing.T) int {
 	}
 	return active
 }
+
+type closeUnblocksReader struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (r *closeUnblocksReader) Read([]byte) (int, error) {
+	<-r.closed
+	return 0, errors.New("closed locally")
+}
+
+func (r *closeUnblocksReader) Close() error {
+	r.once.Do(func() { close(r.closed) })
+	return nil
+}
+
+func TestBPSExitLocalBodyCloseDoesNotReportTransportFailure(t *testing.T) {
+	f := bpsTestPool(t, "fixed", 7)
+	e := f.acquire(t, context.Background())
+	reader := &closeUnblocksReader{closed: make(chan struct{})}
+	body := e.WrapBody(reader)
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := body.Read(make([]byte, 1))
+		readDone <- err
+	}()
+	require.NoError(t, body.Close())
+	require.EqualError(t, <-readDone, "closed locally")
+	view, err := f.pool.View(context.Background(), f.account.ID)
+	require.NoError(t, err)
+	require.Equal(t, "healthy", view.Members[0].Status)
+}
+
+func TestExcelBPSLocalBodyCloseDoesNotReportTransportFailure(t *testing.T) {
+	f := bpsTestPool(t, "fixed", 7)
+	e := f.acquire(t, context.Background())
+	reader := &closeUnblocksReader{closed: make(chan struct{})}
+	body := &excelBPSHeldBody{ReadCloser: reader, release: e.HoldAttachment(), exit: e}
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := body.Read(make([]byte, 1))
+		readDone <- err
+	}()
+	require.NoError(t, body.Close())
+	require.EqualError(t, <-readDone, "closed locally")
+	view, err := f.pool.View(context.Background(), f.account.ID)
+	require.NoError(t, err)
+	require.Equal(t, "healthy", view.Members[0].Status)
+}
+
+func TestBPSExitBodyReadReportsNetworkFailure(t *testing.T) {
+	f := bpsTestPool(t, "fixed", 7)
+	e := f.acquire(t, context.Background())
+	body := e.WrapBody(errorReadCloser{err: io.ErrUnexpectedEOF})
+	_, err := body.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	view, viewErr := f.pool.View(context.Background(), f.account.ID)
+	require.NoError(t, viewErr)
+	require.Equal(t, "transport", view.Members[0].Status)
+}
+
+type errorReadCloser struct{ err error }
+
+func (r errorReadCloser) Read([]byte) (int, error) { return 0, r.err }
+func (r errorReadCloser) Close() error              { return nil }
 
 func TestBPSExitReleaseOnEOFAndCloseAfterAttachments(t *testing.T) {
 	for _, finish := range []string{"eof", "close", "cancel"} {

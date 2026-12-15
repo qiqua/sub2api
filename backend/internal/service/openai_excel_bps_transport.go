@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service/basispoints"
@@ -71,17 +72,24 @@ type excelBPSHeldBody struct {
 	io.ReadCloser
 	release func()
 	exit    *BPSExit
+	closed  atomic.Bool
 }
 
 func (b *excelBPSHeldBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil {
-		b.exit.ReportTransportFailure(err)
+		if !b.closed.Load() {
+			b.exit.ReportTransportFailure(err)
+		}
 		b.release()
 	}
 	return n, err
 }
-func (b *excelBPSHeldBody) Close() error { defer b.release(); return b.ReadCloser.Close() }
+func (b *excelBPSHeldBody) Close() error {
+	b.closed.Store(true)
+	defer b.release()
+	return b.ReadCloser.Close()
+}
 
 func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Account, grant ExcelRouteGrant, exit *BPSExit, model, target, contentType, accept string, body io.Reader) (*http.Response, error) {
 	if s.httpUpstream == nil || exit == nil || !excelBPSGrantBound(account, grant) {
@@ -111,7 +119,7 @@ func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Acco
 	if resp.StatusCode == http.StatusProxyAuthRequired {
 		exit.ReportProxyAuth()
 	}
-	resp.Body = &excelBPSHeldBody{resp.Body, hold, exit}
+	resp.Body = &excelBPSHeldBody{ReadCloser: resp.Body, release: hold, exit: exit}
 	s.UpdateCodexUsageSnapshotFromHeaders(ctx, account.ID, resp.Header)
 	return resp, nil
 }

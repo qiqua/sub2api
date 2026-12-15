@@ -1076,13 +1076,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				continue
 			}
 			if stageFirstOutput {
-				if guardFirstOutput && firstTokenMs == nil {
-					// Keep the current account attempt fully uncommitted until the first
-					// semantic SSE event arrives so a slow account can still fail over.
+				if guardFirstOutput && firstTokenMs == nil && !firstUpstreamSSESeen {
 					continue
 				}
-				// Bypass attempt-local buffered frames. The stable SSE headers may be
-				// committed here, but account headers remain private until semantic output.
 				n, err := w.Write([]byte(":\n\n"))
 				recordOpenAIStreamKeepaliveBytes(c, n)
 				if err != nil {

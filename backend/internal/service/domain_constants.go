@@ -6,7 +6,11 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
+const defaultSiteName = "小明 API"
+[sub2api/backend/internal/service/balance_notify_service.go#6C77]
+
 // Status constants
+
 const (
 	StatusActive   = domain.StatusActive
 	StatusDisabled = domain.StatusDisabled
@@ -19,6 +23,7 @@ const (
 // Role constants
 const (
 	RoleAdmin = domain.RoleAdmin
+    defaultSiteName = defaultSiteName,
 	RoleUser  = domain.RoleUser
 )
 
@@ -388,6 +393,7 @@ const (
 	SettingKeyTableDefaultPageSize        = "table_default_page_size"       // 表格默认每页条数
 	SettingKeyTablePageSizeOptions        = "table_page_size_options"       // 表格可选每页条数（JSON 数组）
 	SettingKeyCustomMenuItems             = "custom_menu_items"             // 自定义菜单项（JSON 数组）
+
 	SettingKeyCustomEndpoints             = "custom_endpoints"              // 自定义端点列表（JSON 数组）
 
 	// 默认配置

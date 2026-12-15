@@ -2529,7 +2529,8 @@ func TestOpenAIStreamingPassthroughFirstOutputTimeoutKeepsAttemptHeadersPrivate(
 			OpenAIFirstOutputFailoverEnabled:              true,
 			OpenAIFirstOutputInitialAttemptTimeoutSeconds: 10,
 			OpenAIFirstOutputMaxSwitches:                  1,
-			OpenAIFirstOutputTimeoutSeconds:               1,
+			OpenAIFirstOutputTimeoutSeconds:               3,
+			StreamKeepaliveInterval:                       1,
 		},
 	}
 	svc := &OpenAIGatewayService{cfg: cfg}
@@ -2551,7 +2552,7 @@ func TestOpenAIStreamingPassthroughFirstOutputTimeoutKeepsAttemptHeadersPrivate(
 		resp,
 		c,
 		&Account{ID: 91, Platform: PlatformOpenAI, Name: "slow"},
-		time.Now().Add(-2*time.Second),
+		time.Now(),
 		"gpt-5.6",
 		"gpt-5.6",
 	)
@@ -2560,9 +2561,62 @@ func TestOpenAIStreamingPassthroughFirstOutputTimeoutKeepsAttemptHeadersPrivate(
 	require.ErrorAs(t, err, &failoverErr)
 	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
 	require.True(t, failoverErr.SafeToFailoverAfterWrite)
-	require.False(t, c.Writer.Written())
-	require.Empty(t, rec.Body.String())
-	require.Empty(t, rec.Header().Get("X-Request-Id"))
+	require.True(t, c.Writer.Written())
+	require.Contains(t, rec.Body.String(), ": keepalive\n\n")
+	require.Equal(t, "rid-slow-attempt", rec.Header().Get("X-Request-Id"))
+}
+
+func TestOpenAIStreamingPassthroughFirstOutputPartialFrameTimesOut(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{Gateway: config.GatewayConfig{
+		MaxLineSize:                                   defaultMaxLineSize,
+		OpenAIFirstOutputFailoverEnabled:              true,
+		OpenAIFirstOutputInitialAttemptTimeoutSeconds: 10,
+		OpenAIFirstOutputTimeoutSeconds:               3,
+	}}
+	svc := &OpenAIGatewayService{cfg: cfg}
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	go func() { _, _ = pw.Write([]byte("event: response.created\n")) }()
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: pr}
+	_, err := svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c,
+		&Account{ID: 91, Platform: PlatformOpenAI}, time.Now(), "gpt-5.6", "gpt-5.6")
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.Contains(t, string(failover.ResponseBody), "first_output_timeout")
+	require.True(t, c.Writer.Written())
+	require.Contains(t, rec.Body.String(), ": keepalive\n\n")
+}
+
+func TestOpenAIStreamingPassthroughDoesNotFailoverAfterStructuralOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{Gateway: config.GatewayConfig{
+		MaxLineSize:                                   1024,
+		OpenAIFirstOutputFailoverEnabled:              true,
+		OpenAIFirstOutputInitialAttemptTimeoutSeconds: 10,
+		OpenAIFirstOutputTimeoutSeconds:               5,
+	}}
+	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeVisible, expiresAt: time.Now().Add(time.Minute).UnixNano()})
+	t.Cleanup(func() { gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeSemantic, expiresAt: time.Now().Add(time.Minute).UnixNano()}) })
+	svc := &OpenAIGatewayService{cfg: cfg}
+	payload := strings.Join([]string{
+		`data: {"type":"response.refusal.done","refusal":"policy refusal"}`,
+		"",
+		"data: " + strings.Repeat("x", 2048),
+	}, "\n")
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(payload))}
+	_, err := svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c,
+		&Account{ID: 91, Platform: PlatformOpenAI}, time.Now().Add(-2*time.Second), "gpt-5.6", "gpt-5.6")
+	var failover *UpstreamFailoverError
+	require.Error(t, err)
+	require.False(t, errors.As(err, &failover))
+	require.Contains(t, rec.Body.String(), "policy refusal")
 }
 
 func TestOpenAIStreamingPassthroughFirstOutputTimeoutDisarmsAfterSemanticOutput(t *testing.T) {

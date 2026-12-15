@@ -170,6 +170,21 @@ func (s *oauth429Store) StartRun(ctx context.Context, key service.OAuth429Task) 
 	return reserved, nil
 }
 
+// DeferClaim releases only an unreserved claim. The fenced transition prevents
+// stale workers from requeueing a task after another worker has taken it.
+func (s *oauth429Store) DeferClaim(ctx context.Context, key service.OAuth429Task) error {
+	return s.transition(ctx, key, false, func(_ *sql.Tx, f oauth429Fence, t *service.OAuth429Task) error {
+		if len(t.Runs) > 0 && t.Runs[len(t.Runs)-1].Verdict == "started" {
+			return nil
+		}
+		if f.cooldown.After(t.NextRunAt) {
+			t.NextRunAt = f.cooldown
+		}
+		t.State, t.Lease, t.LeaseUntil = "pending", "", time.Time{}
+		return nil
+	})
+}
+
 func (s *oauth429Store) FinishRun(ctx context.Context, key service.OAuth429Task, result service.OAuth429Run) error {
 	return s.transition(ctx, key, false, func(tx *sql.Tx, f oauth429Fence, t *service.OAuth429Task) error {
 		n := len(t.Runs)
@@ -177,9 +192,10 @@ func (s *oauth429Store) FinishRun(ctx context.Context, key service.OAuth429Task,
 			return nil
 		}
 		reserved := t.Runs[n-1]
-		if reserved.Verdict != "started" || result.ID != reserved.ID || result.TriggerID != t.TriggerID || result.ResultID == "" || !result.StartedAt.Equal(reserved.StartedAt) || result.FinishedAt.Before(reserved.StartedAt) || result.FinishedAt.After(f.now) {
+		if reserved.Verdict != "started" || result.ID != reserved.ID || result.TriggerID != t.TriggerID || result.ResultID == "" || !result.StartedAt.Equal(reserved.StartedAt) || (!result.FinishedAt.IsZero() && result.FinishedAt.Before(reserved.StartedAt)) {
 			return nil
 		}
+		result.FinishedAt = f.now
 		for _, r := range t.Runs {
 			if result.ResultID == r.ID || result.ResultID == r.ResultID {
 				return nil

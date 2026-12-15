@@ -18,7 +18,8 @@ import (
 type qualityRecoveryPlans struct {
 	ScheduledTestPlanRepository
 	AccountQualityStore
-	plan *ScheduledTestPlan
+	plan     *ScheduledTestPlan
+	finishCtx context.Context
 }
 
 func (r *qualityRecoveryPlans) GetByID(_ context.Context, id int64) (*ScheduledTestPlan, error) {
@@ -30,9 +31,29 @@ func (r *qualityRecoveryPlans) GetByID(_ context.Context, id int64) (*ScheduledT
 func (r *qualityRecoveryPlans) ClaimQuality(_ context.Context, p *ScheduledTestPlan, source string, _ time.Time) (*AccountQualityRun, error) {
 	return &AccountQualityRun{ID: 1, AccountID: p.AccountID, PlanID: p.ID, RequestedModel: p.ModelID, QuizVersion: p.Quality.QuizVersion, Source: source}, nil
 }
-func (r *qualityRecoveryPlans) FinishQuality(_ context.Context, run *AccountQualityRun, round AccountQualityRound) error {
+func (r *qualityRecoveryPlans) FinishQuality(ctx context.Context, run *AccountQualityRun, round AccountQualityRound) error {
+	r.finishCtx = ctx
 	run.AccountQualityRound = round
 	return nil
+}
+
+type cancelledQualityProbe struct{}
+
+func (cancelledQualityProbe) ProbeAccountQuality(ctx context.Context, _ int64, _, _ string) AccountQualityRound {
+	<-ctx.Done()
+	return AccountQualityRound{Verdict: "pass"}
+}
+
+func TestAccountQualityCancellationFinishesUnknownWithIndependentContext(t *testing.T) {
+	plans := &qualityRecoveryPlans{plan: &ScheduledTestPlan{ID: 72, AccountID: 41, Enabled: true, ModelID: "public", CronExpression: "0 * * * *", Quality: &AccountQualityConfig{QuizVersion: "quiz-v1"}}}
+	scheduled := NewScheduledTestService(plans, nil)
+	scheduled.qualityProbe = cancelledQualityProbe{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	run, err := scheduled.RunQualityNow(ctx, 72)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", run.Verdict)
+	require.NotEqual(t, context.Canceled, plans.finishCtx.Err())
 }
 
 func TestAccountQualityRecoveryConsumer(t *testing.T) {

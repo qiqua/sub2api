@@ -20,9 +20,9 @@ describe('resolveDocumentTitle', () => {
     expect(resolveDocumentTitle(undefined, 'My Site')).toBe('My Site')
   })
 
-  it('站点名为空时，回退默认站点名', () => {
-    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - Sub2API')
-    expect(resolveDocumentTitle(undefined, '   ')).toBe('Sub2API')
+  it('站点名为空时，回退到默认站点名', () => {
+    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - 小明 API')
+    expect(resolveDocumentTitle(undefined, '   ')).toBe('小明 API')
   })
 
   it('站点名变更时仅影响后续路由标题计算', () => {

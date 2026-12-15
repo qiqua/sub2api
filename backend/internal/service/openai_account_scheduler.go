@@ -370,6 +370,25 @@ func openAIAccountAutoHealthCooldown(streak int64, threshold int64, base time.Du
 	return cooldown
 }
 
+func shouldCountOpenAIAccountScheduleFailure(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var failover *UpstreamFailoverError
+	if !errors.As(err, &failover) {
+		return true
+	}
+	if failover.RequestScopedTransient || failover.RetryableOnSameAccount ||
+		failover.Scope == GatewayFailureScopeRequest || failover.Scope == GatewayFailureScopeProvider {
+		return false
+	}
+	status := failover.StatusCode
+	if status != 0 {
+		return status == 401 || status == 403 || status == 408 || status == 429 || status >= 500
+	}
+	return true
+}
+
 func openAIAccountScheduleFailureKind(report OpenAIAccountScheduleReport) string {
 	if kind := sanitizeOpenAIAccountScheduleFailureKind(report.FailureKind); kind != "" {
 		return kind
@@ -2842,6 +2861,9 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 		} else if err != nil {
 			healthTripped = s.rateLimitService.ObserveOpenAIAPIKeyHealthFailure(context.Background(), account, err)
 		}
+	}
+	if !success && !shouldCountOpenAIAccountScheduleFailure(err) {
+		return healthTripped
 	}
 	if success {
 		s.openaiOAuth429RetryStartedAt.Delete(accountID)

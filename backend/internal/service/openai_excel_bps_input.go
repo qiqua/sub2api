@@ -38,6 +38,7 @@ type excelBPSConversion struct {
 
 var excelBPSCatalog basispoints.CatalogCache
 var excelBPSReplay basispoints.ReplayCache
+var excelBPSAttachments basispoints.AttachmentCache
 
 func excelBPSInputScope(c *gin.Context, account *Account, body []byte) string {
 	key := getAPIKeyIDFromContext(c)
@@ -175,7 +176,7 @@ func prepareExcelBPS(ctx context.Context, c *gin.Context, account *Account, body
 		if send == nil {
 			return nil, nil, &excelBPSStatusError{503, "basispoints_attachment_unavailable"}
 		}
-		_, err = native.Upload(ctx, &basispoints.AttachmentCache{}, "", func(ctx context.Context, img basispoints.InlineAttachment) (string, error) {
+		uploaded, err := native.Upload(ctx, &excelBPSAttachments, scope, func(ctx context.Context, img basispoints.InlineAttachment) (string, error) {
 			part, mime, _, err := img.Multipart()
 			if err != nil {
 				return "", invalid
@@ -195,9 +196,13 @@ func prepareExcelBPS(ctx context.Context, c *gin.Context, account *Account, body
 		if err != nil {
 			return nil, nil, err
 		}
-		wire, bridge, err = prepare()
+		wire, bridge, err = bridge.Reprepare(uploaded)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, invalid
+		}
+		wire, err = plan.Attach(wire, bridge)
+		if err != nil {
+			return nil, nil, invalid
 		}
 	}
 	return wire, &excelBPSConversion{Bridge: bridge, search: plan, wire: wire, model: model, send: send}, nil

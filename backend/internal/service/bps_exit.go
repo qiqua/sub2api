@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 )
 
 // BPSExit owns one reservation shared by every part of a logical request.
@@ -95,19 +96,23 @@ func (e *BPSExit) WrapBody(body io.ReadCloser) io.ReadCloser {
 
 type bpsPinnedBody struct {
 	io.ReadCloser
-	exit *BPSExit
+	exit   *BPSExit
+	closed atomic.Bool
 }
 
 func (b *bpsPinnedBody) Read(dst []byte) (int, error) {
 	n, err := b.ReadCloser.Read(dst)
 	if err != nil {
-		b.exit.ReportTransportFailure(err)
+		if !b.closed.Load() {
+			b.exit.ReportTransportFailure(err)
+		}
 		b.exit.Release()
 	}
 	return n, err
 }
 
 func (b *bpsPinnedBody) Close() error {
+	b.closed.Store(true)
 	err := b.ReadCloser.Close()
 	b.exit.Release()
 	return err
