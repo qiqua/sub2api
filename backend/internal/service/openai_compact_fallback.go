@@ -306,6 +306,10 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackTarget(c *gin.Context
 		return currentBody, "", false
 	}
 	retryBody := ReplaceModelInBody(currentBody, fallbackModel)
+	retryBody, err := normalizeGPT63ResponsesRequest(retryBody, fallbackModel)
+	if err != nil {
+		return currentBody, "", false
+	}
 	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(retryBody, "model").String()), currentModel) {
 		return currentBody, "", false
 	}
