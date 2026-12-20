@@ -1115,5 +1115,122 @@ export default {
     selectDateRange: '选择日期范围'
   },
 
+  // AI 在线对话与多模态工作台
+  chatStudio: {
+    title: 'AI 在线对话工作台',
+    description: '复用您的 API 密钥在线体验流式对话、文档识图、AI 生图与智能 PPT 生成',
+    modes: {
+      chat: '对话',
+      image: 'AI 生图',
+      ppt: '智能 PPT'
+    },
+    toolbar: {
+      noActiveKey: '暂无可用密钥',
+      loadingModels: '正在加载可用模型...',
+      noModels: '当前密钥暂无可用模型',
+      exportMarkdown: '导出会话为 Markdown'
+    },
+    presets: {
+      title: '系统提示词与角色预设',
+      placeholder: '输入全局系统提示词（System Prompt），约束模型角色、回答语气或输出结构...',
+      saveNamePlaceholder: '自定义预设名称',
+      savePreset: '保存预设'
+    },
+    sidebar: {
+      newChat: '新建对话',
+      searchPlaceholder: '搜索会话标题或内容...',
+      empty: '暂无历史会话',
+      pinned: '已置顶',
+      untitled: '新对话',
+      messagesUnit: '条消息',
+      pin: '置顶会话',
+      unpin: '取消置顶',
+      localPrivacyNote: '会话与附件仅保存在当前浏览器本地，不会上传平台数据库',
+      historyTitle: '会话历史'
+    },
+    onboarding: {
+      noKeyTitle: '先创建一个 API 密钥即可开始对话',
+      noKeyDesc: '在线对话工作台直接复用您名下的 API 密钥请求 /v1 网关，享受与外部客户端完全一致的分组权限与计费透明性。',
+      quickCreateKey: '一键创建对话密钥',
+      goToKeys: '前往密钥管理'
+    },
+    welcome: {
+      title: 'AI 在线对话与多模态工作台',
+      subtitle: '直连当前账号 API 密钥可用模型，一站式完成深度推理、代码沙箱预览、本地文档解析、参考图编辑与可导出 .pptx 演示文稿生成。',
+      pillStream: 'SSE 流式推理',
+      pillVision: '多模态识图',
+      pillDocs: 'Word/Excel/PPT/PDF 解析',
+      pillImage: '文生图与参考图改图',
+      pillPpt: '一键导出 .pptx'
+    },
+    starters: {
+      codeTitle: '架构与高并发代码评审',
+      codePrompt: '请帮我设计一个高并发 API 网关中的分布式滑动窗口限流器（Redis + Lua），给出原子脚本、Go 调用封装及极端故障降级方案。',
+      artifactTitle: '交互式 HTML 沙箱小工具',
+      artifactPrompt: '请用单文件 HTML + CSS + 原生 JS 写一个美观的番茄钟与任务看板页面，支持深色风格与圆环倒计时动画，方便我直接点击实时预览。',
+      imageTitle: '电影质感视觉概念海报',
+      imagePrompt: '赛博朋克风格的未来云端数据中心悬浮岛屿，清晨柔和体积光穿过玻璃幕墙，极简建筑美学，8K 超高清细节。',
+      pptTitle: '生成季度产品与技术路线图 PPT',
+      pptPrompt: '请帮我制作一份 8 页的《企业级 AI 网关平台架构升级汇报》PPT，包含封面、目录、核心痛点对比、关键性能指标、分阶段演进路线与致谢页。'
+    },
+    message: {
+      resendEdit: '保存并重新生成',
+      reasoningTitle: '深度思考过程',
+      useAsReference: '作为参考图改图',
+      generating: '正在思考与生成中...',
+      copy: '复制',
+      regenerate: '重新生成',
+      analyzeAttachment: '请帮我深入分析并总结所附文件与图片的核心内容。'
+    },
+    composer: {
+      overrideImageBanner: '单轮生图模式：本条消息将调用生图模型，发送后自动切回对话',
+      overridePptBanner: '单轮智能 PPT：将结合当前多轮对话上下文规划并生成整套幻灯片',
+      parsingFiles: '正在浏览器本地解析附件内容...',
+      attachHint: '支持粘贴截图或拖入图片、Word(.docx)、Excel(.xlsx)、PPT(.pptx)、PDF、CSV、Markdown 及各类源码文件',
+      attach: '上传文件/图片',
+      systemPrompt: '系统提示词',
+      effortAuto: '思考力度：默认',
+      effortLow: '思考：轻量 (Low)',
+      effortMedium: '思考：均衡 (Medium)',
+      effortHigh: '思考：深度 (High)',
+      quickImage: '本轮生图',
+      quickPpt: '提炼为 PPT',
+      qualityMedium: '标准画质',
+      qualityHigh: '高清画质',
+      autoIllustrate: '自动 AI 配图',
+      stop: '停止生成',
+      send: '发送',
+      placeholderChat: '输入问题（Enter 发送，Shift+Enter 换行，支持直接 Ctrl+V 粘贴截图或拖入文档）...',
+      placeholderImage: '描述你想生成的画面细节，或先上传参考图后输入修改指令...',
+      placeholderPpt: '输入演示文稿主题与页数要求，或对上一版 PPT 提出修改意见...',
+      dropFilesTitle: '松开鼠标以添加图片或文档附件'
+    },
+    ppt: {
+      editSlide: '编辑文字',
+      doneEdit: '完成编辑',
+      present: '全屏放映',
+      exportPptx: '下载 .pptx',
+      subtitlePlaceholder: '输入副标题或核心结论...',
+      addBullet: '添加要点',
+      newBullet: '新增关键要点内容',
+      rewriteSlide: 'AI 重写本页',
+      illustrateSlide: 'AI 配图',
+      speakerNotes: '演讲备注',
+      rewritePlaceholder: '输入本页修改要求（例如：精炼成 3 条量化结论，或改为双栏对比版式）...'
+    },
+    preview: {
+      title: '代码制品实时预览',
+      sandboxNotice: '运行于无同源权限隔离沙箱 (Isolated Sandbox)',
+      mermaidNotice: 'Mermaid 结构检视与源码视图',
+      desktop: '桌面视口',
+      mobile: '手机视口',
+      lightCanvas: '浅色画布',
+      darkCanvas: '深色画布',
+      copySource: '复制源码',
+      download: '下载源码',
+      mermaidRelations: '流程图节点与连线关系拆解'
+    }
+  },
+
   // Admin
 }

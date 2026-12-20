@@ -170,6 +170,7 @@ export default {
   // Navigation
   nav: {
     dashboard: 'Dashboard',
+    aiChat: 'AI Chat',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
     imageWorkbench: 'Infinite Canvas',

@@ -170,6 +170,7 @@ export default {
   // Navigation
   nav: {
     dashboard: '仪表盘',
+    aiChat: '在线对话',
     announcements: '公告',
     apiKeys: 'API 密钥',
     imageWorkbench: '无限画布',
