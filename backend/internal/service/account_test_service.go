@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AccountRepository、HTTPUpstream 与各平台协议转换器
+ * [OUTPUT]: 对外提供 AccountTestService 连通性探测、鹈鹕/醍醐基准测试与质量巡检编排能力
+ * [POS]: internal/service 的账号健康探测核心编排器，服务于管理端手动测试与定时巡检任务
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -417,7 +423,7 @@ func (s *AccountTestService) testLoadedAccountConnection(c *gin.Context, account
 			return s.testCNProviderAdaptiveConnection(c, account, modelID, prompt)
 		case APIProtocolResponses:
 			if run != nil {
-				return s.testModelRoutedResponsesConnection(c, account, account.GetMappedModel(modelID))
+				return s.testNativeResponsesConnection(c, account, modelID)
 			}
 			return s.testOpenAIAccountConnection(c, account, modelID, prompt, normalizeAccountTestMode(mode))
 		case APIProtocolChatCompletions:

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 internal/domain 的状态、角色与平台基础枚举常量
+ * [OUTPUT]: 对外提供服务层状态、角色、平台、系统设置键与默认站点名称常量
+ * [POS]: internal/service 的领域常量字典，供设置、鉴权、网关与计费模块统一引用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -7,7 +13,6 @@ import (
 )
 
 const defaultSiteName = "小明 API"
-[sub2api/backend/internal/service/balance_notify_service.go#6C77]
 
 // Status constants
 
@@ -23,7 +28,6 @@ const (
 // Role constants
 const (
 	RoleAdmin = domain.RoleAdmin
-    defaultSiteName = defaultSiteName,
 	RoleUser  = domain.RoleUser
 )
 

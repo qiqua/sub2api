@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 SettingRepository 与 Config 配置快照，读取站点设置键值映射
+ * [OUTPUT]: 对外提供 PublicSettings 构建及渠道监控模式、间隔参数标准化能力
+ * [POS]: internal/service 的公开设置视图构建器，承接匿名首屏注入与客户端特性开关读取
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -324,9 +330,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		AliyunCaptchaSceneID:                settings[SettingKeyAliyunCaptchaSceneID],
 		AliyunCaptchaPrefix:                 settings[SettingKeyAliyunCaptchaPrefix],
 		AliyunCaptchaRegion:                 normalizeAliyunCaptchaRegion(settings[SettingKeyAliyunCaptchaRegion]),
-        SiteName:                            s.getStringOrDefault(settings, SettingKeySiteName, defaultSiteName),
-        SiteLogo:                            settings[SettingKeySiteLogo],
-        SiteSubtitle:                        s.getStringOrDefault(settings, SettingKeySiteSubtitle, "统一模型接入与用量工作台")
+		SiteName:                            s.getStringOrDefault(settings, SettingKeySiteName, defaultSiteName),
+		SiteLogo:                            settings[SettingKeySiteLogo],
+		SiteSubtitle:                        s.getStringOrDefault(settings, SettingKeySiteSubtitle, "统一模型接入与用量工作台"),
 		APIBaseURL:                          settings[SettingKeyAPIBaseURL],
 		ContactInfo:                         settings[SettingKeyContactInfo],
 		DocURL:                              settings[SettingKeyDocURL],

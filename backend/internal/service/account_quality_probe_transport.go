@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Account 凭据/头部覆写配置及 claude、openai_compat 协议工具包
+ * [OUTPUT]: 对外提供账号质量巡检 HTTP 请求构造器（OpenAI/Anthropic/Gemini/Grok/国产兼容）
+ * [POS]: internal/service 的质量探测传输构造层，被 AccountTestService 巡检执行器调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -247,7 +253,10 @@ func (s *AccountTestService) qualityRequest(ctx context.Context, a *Account, mod
 		return nil, err
 	}
 	if path == qualityCN {
-		body = normalizeDeepSeekResponsesRequestBody(a, body)
+		body, err = normalizeDeepSeekResponsesRequestBody(a, body)
+		if err != nil {
+			return nil, err
+		}
 	}
 	req, err := qualityPOST(ctx, endpoint, body)
 	if err != nil {

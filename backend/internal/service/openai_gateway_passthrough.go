@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService 上下文、HTTPUpstream 响应流与 SSE 分界扫描器
+ * [OUTPUT]: 对外提供 /v1/responses 流式与非流式透传转发、首字超时切号、下游心跳与终端错误归一能力
+ * [POS]: internal/service 的 OpenAI Responses 原生透传执行层，与 openai_gateway_forward.go 协同工作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 本文件承载 /v1/responses 透传转发及其流式、非流式响应与错误处理。
@@ -2351,6 +2357,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	responseID := ""
 	ttftMode := s.openAITTFTMode(ctx)
 	clientDisconnected := false
+	clientOutputStarted := false
 	sawDone := false
 	sawTerminalEvent := false
 	sawFailedEvent := false
