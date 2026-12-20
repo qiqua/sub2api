@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、apicompat 转换器与国产供应商 Anthropic 端点传输层
+ * [OUTPUT]: 对外提供多协议账号 Chat Completions 入站转原生 Anthropic 端点出站转发能力
+ * [POS]: internal/service 的 OpenAI 网关侧 Anthropic 交叉协议 Chat 转发层
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 国产供应商 Anthropic 协议账号的 CC 入站反向路径。
@@ -58,7 +64,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	clientStream := ccReq.Stream
 
 	// 2. Convert CC → Responses → Anthropic (chained conversion)
-	responsesReq, err := chatCompletionsToResponses(s.cfg, &ccReq)
+	responsesReq, err := apicompat.ChatCompletionsToResponsesForAnthropic(&ccReq)
 	if err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", "Failed to convert request")
 		return nil, fmt.Errorf("convert chat completions to responses: %w", err)
@@ -71,7 +77,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 		return nil, err
 	}
 	responsesReq.Model = upstreamModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(responsesReq)
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequestWithOptions(responsesReq, apicompat.ResponsesToAnthropicOptions{NativeTarget: true})
 	if err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to anthropic: %w", err)

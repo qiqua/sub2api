@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ChatCompletionsRequest 模型与 internal/pkg/openai 模型规格校验函数
+ * [OUTPUT]: 对外提供 ChatCompletionsToResponses、ChatCompletionsToResponsesWithMinOutputTokens 与 ChatCompletionsToResponsesForAnthropic
+ * [POS]: internal/pkg/apicompat 的入站 Chat 桥接器，区分 OpenAI 目标（套用最小输出下限）与 Anthropic 目标（保留原值与停止词）
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package apicompat
 
 import (
@@ -24,6 +30,15 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
 // request using the supplied max_output_tokens floor.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, minOutputTokens, false)
+}
+
+// ChatCompletionsToResponsesForAnthropic 为原生 Anthropic Messages 转发保留客户端正数 max_tokens 与 stop 停止词。
+func ChatCompletionsToResponsesForAnthropic(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
+	return chatCompletionsToResponses(req, 0, true)
+}
+
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool) (*ResponsesRequest, error) {
 	if err := openai.ValidateGPT61ReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}
@@ -87,6 +102,10 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 			out.Text = &ResponsesText{}
 		}
 		out.Text.Format = format
+	}
+
+	if anthropicBridge {
+		out.Stop = normalizedRawJSON(req.Stop)
 	}
 
 	// tools[] and legacy functions[] → ResponsesTool[]

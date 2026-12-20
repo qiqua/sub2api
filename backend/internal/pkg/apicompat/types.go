@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 bytes 与 encoding/json 标准库
+ * [OUTPUT]: 对外提供 Anthropic、OpenAI Responses 与 Chat Completions 跨协议请求/响应/SSE 事件类型定义
+ * [POS]: internal/pkg/apicompat 的协议数据结构基石，被所有协议转换器与网关转发层依赖
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 // Package apicompat provides type definitions and conversion utilities for
 // translating between Anthropic Messages and OpenAI Responses API formats.
 // It enables multi-protocol support so that clients using different API
@@ -38,7 +44,8 @@ type AnthropicRequest struct {
 
 // AnthropicOutputConfig controls output generation parameters.
 type AnthropicOutputConfig struct {
-	Effort string `json:"effort,omitempty"` // "low" | "medium" | "high" | "max"
+	Effort string          `json:"effort,omitempty"` // "low" | "medium" | "high" | "max"
+	Format json.RawMessage `json:"format,omitempty"` // {"type":"json_schema","schema":{...}}
 }
 
 // AnthropicThinking configures extended thinking in the Anthropic API.

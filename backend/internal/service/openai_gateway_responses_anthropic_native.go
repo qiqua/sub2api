@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、apicompat 转换器与国产供应商 Anthropic 端点传输层
+ * [OUTPUT]: 对外提供多协议账号 Responses 入站转原生 Anthropic 端点出站转发能力
+ * [POS]: internal/service 的 OpenAI 网关侧 Anthropic 交叉协议 Responses 转发层
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 国产供应商 Anthropic 协议账号的 Responses 入站反向路径。
@@ -73,7 +79,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 		return nil, err
 	}
 	responsesReq.Model = upstreamModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(&responsesReq)
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequestWithOptions(&responsesReq, apicompat.ResponsesToAnthropicOptions{NativeTarget: true})
 	if err != nil {
 		writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to anthropic: %w", err)

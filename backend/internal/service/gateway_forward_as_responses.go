@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 GatewayService、apicompat 转换器与 HTTPUpstream 响应流
+ * [OUTPUT]: 对外提供 OpenAI Responses 入站转原生 Anthropic Messages 出站转发能力
+ * [POS]: internal/service 的 Anthropic 平台 Responses 兼容转发层，启用 NativeTarget 输出控制转换
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -84,7 +90,7 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(&responsesReq)
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequestWithOptions(&responsesReq, apicompat.ResponsesToAnthropicOptions{NativeTarget: true})
 	if err != nil {
 		if isClaude55SignedThinkingModel(mappedModel) {
 			writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
