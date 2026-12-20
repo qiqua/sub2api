@@ -11,6 +11,7 @@ account_priority_defaults.go: OpenAI OAuth 账号按套餐类型（Plus/Pro/Free
 openai_credential_readiness.go: OpenAI OAuth 仅含 refresh_token 账号的首轮凭据就绪门禁与延后调度标记
 openai_iq_scheduling.go: OpenAI 智商分层（满血/未测/异常/降智/Free 兜底）排序、粘性会话让渡与跨组空池回退引擎
 public_transit.go: 公开资料出口（ai-transit v1/v2）发现文档与匿名目录快照生成服务
+public_transit_catalog.go: 公开资料出口分组模型价格目录、模型白名单过滤与缓存窗口合成模块
 public_transit_passive.go: 基于 V2/V3 被动监控聚合数据的隐私脱敏可用性与缓存命中率快照计算器
 price_catalog.go: 全局多源模型价卡管理服务，串联主镜像核价、管理员手工改价与版本乐观锁应用
 price_catalog_sources.go: LiteLLM 主源/镜像与本地新模型种子价卡加载及标准化解析器

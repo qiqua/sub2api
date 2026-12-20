@@ -201,6 +201,8 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 
 		// Available channels feature (default disabled; opt-in)
 		SettingKeyAvailableChannelsEnabled: "false",
+		SettingKeyPublicTransitEnabled:     "false",
+		SettingKeyPublicTransitPageEnabled: "false",
 
 		// Scheduled account tests (default disabled; opt-in)
 		SettingKeyScheduledAccountTestsEnabled: "false",
@@ -912,6 +914,8 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 
 	// Available channels feature (default: disabled; strict true)
 	result.AvailableChannelsEnabled = settings[SettingKeyAvailableChannelsEnabled] == "true"
+	result.PublicTransitEnabled = settings[SettingKeyPublicTransitEnabled] == "true"
+	result.PublicTransitPageEnabled = publicTransitPageEnabledFromSettings(settings)
 
 	// Scheduled account tests feature (default: disabled; strict true)
 	result.ScheduledAccountTestsEnabled = settings[SettingKeyScheduledAccountTestsEnabled] == "true"
@@ -1134,6 +1138,10 @@ func isTrueSettingValue(value string) bool {
 	default:
 		return false
 	}
+}
+
+func publicTransitPageEnabledFromSettings(settings map[string]string) bool {
+	return settings[SettingKeyPublicTransitEnabled] == "true" && settings[SettingKeyPublicTransitPageEnabled] == "true"
 }
 
 func normalizeVisibleMethodSettingSource(method, source string, enabled bool) (string, error) {
