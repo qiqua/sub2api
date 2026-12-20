@@ -554,9 +554,6 @@ func openAIEligibilityBeforeCompactTier(ctx context.Context, account *Account, p
 			return "video_read_spark_unsupported"
 		}
 	}
-	if requireCompact && openAICompactSupportTier(account) == 0 {
-		return "compact_unsupported"
-	}
 	if vetoed, reason := openAIImageSizeVetoReason(ctx, account); vetoed {
 		return reason
 	}

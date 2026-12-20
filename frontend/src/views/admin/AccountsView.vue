@@ -144,12 +144,6 @@
                           <Icon name="refresh" size="sm" />
                         </span>
                         <span class="flex-1 text-left">账号巡检</span>
-                        <span
-                          v-if="selIds.length"
-                          class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
-                        >
-                          已选 {{ selIds.length }}
-                        </span>
                       </button>
                       <button class="account-tools-menu-item" @click="openTLSFingerprintProfiles">
                         <span class="account-tools-menu-icon bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-200">

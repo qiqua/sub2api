@@ -102,6 +102,8 @@
     :show-model-plaza-entry="showModelPlazaEntry"
     :api-base-url="appStore.apiBaseUrl"
     :login-href="isAuthenticated ? dashboardPath : '/login'"
+    :is-dark="isDark"
+    @toggle-theme="toggleTheme"
   />
 </template>
 

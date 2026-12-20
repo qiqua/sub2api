@@ -14,7 +14,7 @@ import (
 
 // ListOptions 为受限管理密钥在数据库内分页并只投影公开字段。
 func (r *proxyRepository) ListOptions(ctx context.Context, params pagination.PaginationParams, search string) ([]service.Proxy, *pagination.PaginationResult, error) {
-	q := r.client.Proxy.Query().Where(proxy.StatusEQ(service.StatusActive))
+	q := r.client.Proxy.Query().Where(proxy.StatusEQ(service.StatusActive), proxy.Or(proxy.ExpiresAtIsNil(), proxy.ExpiresAtGT(time.Now())))
 	if search = strings.TrimSpace(search); search != "" {
 		q = q.Where(proxyOptionSearchPredicate(search))
 	}

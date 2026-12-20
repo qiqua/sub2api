@@ -1,3 +1,9 @@
+<!--
+ * [INPUT]: 依赖 adminAPI.accounts 巡检接口、BaseDialog 与 AccountsView 传入的列表筛选快照及勾选 ID
+ * [OUTPUT]: 对外提供 Auth Files 后台健康巡检弹窗组件及 close/changed 事件
+ * [POS]: 位于 components/admin/account 的批量健康巡检控制台，维护巡检游标、删除保护规则、处置错误明细与实时日志轮询
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+-->
 <template>
   <BaseDialog
     :show="show"
@@ -60,9 +66,26 @@
                 单批数量、并发、间隔和跳过已扫时间是限速保护，用来防止 2H2G 服务器被瞬间打满。
               </div>
             </div>
-            <button class="btn btn-secondary btn-sm" :disabled="saving || running" @click="saveSettings">
-              {{ saving ? '保存中...' : '保存配置' }}
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="saving || running"
+                @click="syncCurrentListFilters"
+              >
+                同步列表筛选
+              </button>
+              <button class="btn btn-secondary btn-sm" :disabled="saving || running" @click="saveSettings">
+                {{ saving ? '保存中...' : '保存配置' }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="selectedIds.length > 0"
+            class="mb-4 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs text-sky-800 dark:border-sky-800/50 dark:bg-sky-950/30 dark:text-sky-200"
+          >
+            提示：后台巡检按下方「当前筛选」计算全量候选池（不局限于列表当前勾选的 {{ selectedIds.length }} 个账号）。如需将列表筛选条件应用到巡检，请点击「同步列表筛选」。
           </div>
 
           <div class="grid gap-4 lg:grid-cols-4">
@@ -278,6 +301,9 @@
                 <div class="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
                   {{ item.platform }} / {{ item.type }} · {{ item.error_code || item.message || 'ok' }}
                 </div>
+                <div v-if="item.action_error" class="mt-1 break-words text-xs text-rose-600 dark:text-rose-400">
+                  处置失败：{{ item.action_error }}
+                </div>
               </div>
               <div class="flex items-center gap-2">
                 <span :class="categoryPillClass(item.category)">{{ categoryLabel(item.category, item.http_status) }}</span>
@@ -473,7 +499,7 @@ watch(
   () => props.show,
   (visible) => {
     if (visible) {
-      void loadStatus(true).then(() => {
+      void loadStatus().then(() => {
         if (running.value) {
           startPolling()
         }
@@ -484,30 +510,21 @@ watch(
   }
 )
 
-watch(
-  () => props.filters,
-  () => {
-    if (!props.show || running.value) return
-    applyCurrentFilters()
-  },
-  { deep: true }
-)
-
 onUnmounted(() => stopPolling())
 
-const loadStatus = async (syncFilters = false) => {
+const hasActiveFilters = (filters?: AccountInspectionSettings['filters']) => {
+  if (!filters) return false
+  return Boolean(filters.platform || filters.type || filters.status || filters.group || filters.search || filters.privacy_mode)
+}
+
+const loadStatus = async () => {
   loading.value = true
   try {
     const next = await adminAPI.accounts.getInspectionStatus()
     status.value = next
     Object.assign(form, next.settings)
-    if (syncFilters && !next.running) {
+    if (!next.running && !next.run && (next.settings?.cursor ?? 0) === 0 && !hasActiveFilters(next.settings?.filters) && hasActiveFilters(sanitizeFilters(props.filters))) {
       applyCurrentFilters()
-      const saved = await adminAPI.accounts.updateInspectionSettings(normalizedSettings())
-      Object.assign(form, saved)
-      const refreshed = await adminAPI.accounts.getInspectionStatus()
-      status.value = refreshed
-      Object.assign(form, refreshed.settings)
     }
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '加载巡检状态失败'))
@@ -523,13 +540,18 @@ const applyCurrentFilters = () => {
   form.cursor = sameFilters ? (status.value?.settings?.cursor ?? 0) : 0
 }
 
+const syncCurrentListFilters = async () => {
+  applyCurrentFilters()
+  await saveSettings()
+}
+
 const saveSettings = async () => {
   saving.value = true
   try {
     const saved = await adminAPI.accounts.updateInspectionSettings(normalizedSettings())
     Object.assign(form, saved)
     appStore.showSuccess('巡检配置已保存')
-    await loadStatus(false)
+    await loadStatus()
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '保存巡检配置失败'))
   } finally {
@@ -543,7 +565,7 @@ const start = async () => {
     await adminAPI.accounts.updateInspectionSettings(normalizedSettings())
     await adminAPI.accounts.startInspection()
     appStore.showSuccess('巡检已启动')
-    await loadStatus(false)
+    await loadStatus()
     startPolling()
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, '启动巡检失败'))
@@ -557,7 +579,7 @@ const stop = async () => {
   try {
     await adminAPI.accounts.stopInspection()
     appStore.showSuccess('已发送取消巡检指令')
-    await loadStatus(false)
+    await loadStatus()
     if (running.value) {
       startPolling()
     } else {
@@ -600,7 +622,7 @@ const stopPolling = () => {
 
 const normalizedSettings = (): AccountInspectionSettings => ({
   ...form,
-  filters: sanitizeFilters(props.filters),
+  filters: sanitizeFilters(form.filters || {}),
   model_id: String(form.model_id || '').trim(),
   low_resource_mode: Boolean(form.low_resource_mode),
   batch_limit: clampNumber(form.batch_limit, 1, form.low_resource_mode ? 50 : 500, 50),

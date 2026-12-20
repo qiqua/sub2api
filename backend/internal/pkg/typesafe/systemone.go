@@ -22,7 +22,11 @@ var (
 	systemOneQuestionFields = []string{"type", "instructions", "criteria"}
 )
 
-func ValidateSystemOneRequest(body []byte) (string, error) {
+// ValidateSystemOneEnvelope validates the System One JSON wire envelope and
+// returns the raw model string without enforcing the canonical upstream model
+// name. Gateway handlers use this before applying composite or channel aliases
+// and then require the resolved protocol model to equal JevLatestModel.
+func ValidateSystemOneEnvelope(body []byte) (string, error) {
 	var envelope systemOneEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return "", errors.New("invalid JSON request")
@@ -37,9 +41,6 @@ func ValidateSystemOneRequest(body []byte) (string, error) {
 	model, err := requiredString(envelope.Model, "model")
 	if err != nil {
 		return "", err
-	}
-	if model != JevLatestModel {
-		return "", fmt.Errorf("model must be %s", JevLatestModel)
 	}
 	if err := validateStringObjectOrArray(envelope.State, "state"); err != nil {
 		return "", err
@@ -65,6 +66,17 @@ func ValidateSystemOneRequest(body []byte) (string, error) {
 		if err := validateQuestion(id, raw); err != nil {
 			return "", err
 		}
+	}
+	return model, nil
+}
+
+func ValidateSystemOneRequest(body []byte) (string, error) {
+	model, err := ValidateSystemOneEnvelope(body)
+	if err != nil {
+		return "", err
+	}
+	if model != JevLatestModel {
+		return "", fmt.Errorf("model must be %s", JevLatestModel)
 	}
 	return model, nil
 }

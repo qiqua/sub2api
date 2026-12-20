@@ -138,7 +138,7 @@ const dragOffset = ref<Point>({ x: 0, y: 0 })
 const panLast = ref<Point | null>(null)
 const activePointers = new Map<number, { x: number; y: number }>()
 const pinchStart = ref<{ distance: number; midpoint: Point; viewport: Viewport } | null>(null)
-const objectUrls = new Map<string, string>()
+const objectUrls = new Map<string, { blob: Blob; url: string }>()
 let viewChanged = false
 let dragPointer: number | null = null
 let tapStart: Point | null = null
@@ -240,19 +240,23 @@ function nodeLabel(node: CanvasNode) {
 }
 
 function imageUrl(node: CanvasNode) {
-  return objectUrls.get(node.id) || ''
+  return objectUrls.get(node.id)?.url || ''
 }
 
 function updateObjectUrls(nodes: CanvasNode[]) {
-  const activeIds = new Set(nodes.filter((node) => node.image).map((node) => node.id))
-  for (const [id, url] of objectUrls) {
-    if (!activeIds.has(id)) {
-      URL.revokeObjectURL(url)
+  const activeById = new Map<string, Blob>()
+  for (const node of nodes) {
+    if (node.image) activeById.set(node.id, node.image)
+  }
+  for (const [id, entry] of objectUrls) {
+    const nextBlob = activeById.get(id)
+    if (!nextBlob || nextBlob !== entry.blob) {
+      URL.revokeObjectURL(entry.url)
       objectUrls.delete(id)
     }
   }
-  for (const node of nodes) {
-    if (node.image && !objectUrls.has(node.id)) objectUrls.set(node.id, URL.createObjectURL(node.image))
+  for (const [id, blob] of activeById) {
+    if (!objectUrls.has(id)) objectUrls.set(id, { blob, url: URL.createObjectURL(blob) })
   }
 }
 
@@ -507,7 +511,7 @@ function handleWindowBlur() {
 onMounted(() => window.addEventListener('blur', handleWindowBlur))
 onBeforeUnmount(() => {
   window.removeEventListener('blur', handleWindowBlur)
-  for (const url of objectUrls.values()) URL.revokeObjectURL(url)
+  for (const entry of objectUrls.values()) URL.revokeObjectURL(entry.url)
   objectUrls.clear()
 })
 

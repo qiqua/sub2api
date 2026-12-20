@@ -1042,6 +1042,15 @@ func (s *GatewayService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 	return s.channelService.ResolveChannelMappingAndRestrict(ctx, groupID, model)
 }
 
+// IsModelRestrictedByChannelPricing 导出渠道定价限制预检，供在 handler 侧已将公开模型
+// 别名归一到固定协议模型（如 System One 的 jev-latest）的入口按客户端请求模型补做预检。
+func (s *GatewayService) IsModelRestrictedByChannelPricing(ctx context.Context, groupID *int64, requestedModel string) bool {
+	if s == nil {
+		return false
+	}
+	return s.checkChannelPricingRestriction(ctx, groupID, requestedModel)
+}
+
 // checkChannelPricingRestriction 根据渠道计费基准检查模型是否受定价列表限制。
 // 供调度阶段预检查（requested / channel_mapped）。
 // upstream 需逐账号检查，此处返回 false。

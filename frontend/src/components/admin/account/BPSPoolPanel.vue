@@ -130,7 +130,10 @@ const id = useId()
 const modes = ['fixed', 'lease', 'per_request'] as const
 const unavailable = ['missing', 'expired', 'inactive', 'probing']
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
-const formatTime = (value: string) => dateFormat.value.format(new Date(value))
+const formatTime = (value: string) => {
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? value : dateFormat.value.format(d)
+}
 const label = (proxyId: number, name: string) => name ? `${name} (#${proxyId})` : `#${proxyId}`
 
 const view = ref<BPSPoolView | null>(null)

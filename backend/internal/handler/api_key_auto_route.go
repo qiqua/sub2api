@@ -114,6 +114,13 @@ func resolveAPIKeyAutoRoute(c *gin.Context, router *service.APIKeyAutoRouter, re
 		c.Set(string(middleware2.ContextKeySubscription), decision.Subscription)
 	}
 	ctx := context.WithValue(c.Request.Context(), ctxkey.Group, group)
+	if group.Platform == service.PlatformComposite {
+		if decision.CompositeRoute.Matched {
+			ctx = service.WithCompositeRouteDecision(ctx, decision.CompositeRoute)
+		}
+	} else {
+		ctx = service.WithoutCompositeRouteContext(ctx)
+	}
 	ctx = service.WithHeaderOverrideRequestScope(ctx, routed.UserID, routed.ID, routed.GroupID)
 	c.Request = c.Request.WithContext(ctx)
 	return routed, nil

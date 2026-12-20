@@ -1,3 +1,9 @@
+<!--
+ * [INPUT]: 依赖 HomeView 传入的站点品牌配置、登录状态、API 地址及深色模式状态，使用 LocaleSwitcher 与 Icon 组件
+ * [OUTPUT]: 对外提供默认公共落地页组件 YuyuLanding 与 toggle-theme 主题切换事件
+ * [POS]: 位于 components/home 的核心公共门户渲染器，提供 SPA 路由跳转、SDK 示例复制、多语言与深浅色切换
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+-->
 <template>
   <div class="yuyu-landing" data-testid="yuyu-landing">
     <header class="yuyu-header">
@@ -27,9 +33,19 @@
       </nav>
 
       <div class="yuyu-header-actions">
+        <LocaleSwitcher />
+        <button
+          type="button"
+          class="yuyu-icon-button"
+          :title="effectiveDark ? '切换浅色模式' : '切换深色模式'"
+          :aria-label="effectiveDark ? '切换浅色模式' : '切换深色模式'"
+          @click="handleToggleTheme"
+        >
+          <Icon :name="effectiveDark ? 'sun' : 'moon'" size="sm" />
+        </button>
         <a v-if="effectiveDocsUrl" class="yuyu-text-button" :href="effectiveDocsUrl" target="_blank" rel="noopener noreferrer">API 文档</a>
-        <a class="yuyu-outline-button" :href="authHref">{{ isAuthenticated ? '控制台' : '登录' }}</a>
-        <a class="yuyu-primary-button yuyu-header-cta" :href="loginHref">{{ isAuthenticated ? '进入控制台' : '创建 API Key' }}</a>
+        <router-link class="yuyu-outline-button" :to="authHref">{{ isAuthenticated ? '控制台' : '登录' }}</router-link>
+        <router-link class="yuyu-primary-button yuyu-header-cta" :to="loginHref">{{ isAuthenticated ? '进入控制台' : '创建 API Key' }}</router-link>
       </div>
     </header>
 
@@ -41,14 +57,14 @@
           <p class="yuyu-hero-subtitle">{{ siteSubtitle }}</p>
           <p class="yuyu-hero-description">保留现有 OpenAI SDK，只需配置 API 地址和密钥，即可通过控制台选择模型线路并查看用量。</p>
           <div class="yuyu-hero-actions">
-            <a class="yuyu-primary-button" :href="loginHref">{{ isAuthenticated ? '打开控制台' : '创建 API Key' }}</a>
+            <router-link class="yuyu-primary-button" :to="loginHref">{{ isAuthenticated ? '打开控制台' : '创建 API Key' }}</router-link>
             <a class="yuyu-secondary-button" href="#integration-section">查看接入代码</a>
           </div>
           <div class="yuyu-hero-meta"><span>OpenAI SDK 兼容</span><span>按量记录用量</span><span>密钥独立管理</span></div>
         </div>
 
         <div class="yuyu-hero-visual" aria-label="OpenAI 兼容 API 请求示例">
-          <div class="yuyu-hero-console">
+          <div class="yuyu-hero-console terminal-container">
             <div class="yuyu-window-bar"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><small>request example</small><b>示例</b></div>
             <div class="yuyu-console-content">
               <div class="yuyu-console-line"><i class="line-number">01</i><span class="syntax-key">POST</span> <span>/v1/chat/completions</span></div>
@@ -99,7 +115,7 @@
         <div class="yuyu-faq-list"><article v-for="(item, index) in faqs" :key="item.question" class="yuyu-faq-item" :class="{ 'is-open': openFaq === index }"><button type="button" :aria-expanded="openFaq === index" @click="openFaq = openFaq === index ? -1 : index"><span>{{ item.question }}</span><b aria-hidden="true">{{ openFaq === index ? '−' : '+' }}</b></button><div v-if="openFaq === index" class="yuyu-faq-answer"><p>{{ item.answer }}</p></div></article></div>
       </section>
 
-      <section class="yuyu-cta-section"><div><p class="yuyu-eyebrow">下一步</p><h2>从一把 API Key 开始。</h2><p>创建密钥后，在 SDK 中设置 API 地址、密钥和模型名。</p></div><a class="yuyu-primary-button" :href="loginHref">{{ isAuthenticated ? '打开控制台' : '前往登录' }}</a></section>
+      <section class="yuyu-cta-section"><div><p class="yuyu-eyebrow">下一步</p><h2>从一把 API Key 开始。</h2><p>创建密钥后，在 SDK 中设置 API 地址、密钥和模型名。</p></div><router-link class="yuyu-primary-button" :to="loginHref">{{ isAuthenticated ? '打开控制台' : '前往登录' }}</router-link></section>
     </main>
 
     <footer class="yuyu-footer"><div class="yuyu-footer-brand"><img :src="siteLogo || '/xiaoming-logo.svg'" :alt="`${siteName} 标志`" /><div><b>{{ siteName }}</b><p>统一模型接入与用量工作台</p></div></div><nav aria-label="页脚导航"><a href="#integration-section">接入代码</a><a v-if="showModelPlazaEntry" href="#models-section">模型目录</a><a href="#faq-section">常见问题</a><a v-if="effectiveDocsUrl" :href="effectiveDocsUrl" target="_blank" rel="noopener noreferrer">API 文档</a></nav><small>&copy; {{ currentYear }} {{ siteName }}</small></footer>
@@ -107,7 +123,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 export interface YuyuLandingProps {
@@ -122,6 +139,7 @@ export interface YuyuLandingProps {
   docUrl?: string
   showModelPlazaEntry?: boolean
   apiBaseUrl?: string
+  isDark?: boolean
 }
 
 const props = withDefaults(defineProps<YuyuLandingProps>(), {
@@ -136,7 +154,22 @@ const props = withDefaults(defineProps<YuyuLandingProps>(), {
   docUrl: '',
   showModelPlazaEntry: false,
   apiBaseUrl: '',
+  isDark: undefined,
 })
+
+const emit = defineEmits<{ (e: 'toggle-theme'): void }>()
+const localDark = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
+const effectiveDark = computed(() => props.isDark ?? localDark.value)
+
+function handleToggleTheme() {
+  if (props.isDark !== undefined) {
+    emit('toggle-theme')
+    return
+  }
+  localDark.value = !localDark.value
+  document.documentElement.classList.toggle('dark', localDark.value)
+  localStorage.setItem('theme', localDark.value ? 'dark' : 'light')
+}
 
 const mobileMenuOpen = ref(false)
 const codeLanguage = ref<'js' | 'py'>('js')
@@ -176,19 +209,31 @@ function closeMobileMenu() {
   mobileMenuOpen.value = false
 }
 
+let copyTimer: number | undefined
+
 async function copyCode() {
   try {
     await navigator.clipboard.writeText(activeCode.value)
     copied.value = true
-    window.setTimeout(() => { copied.value = false }, 1800)
+    if (copyTimer !== undefined) window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => {
+      copied.value = false
+      copyTimer = undefined
+    }, 1800)
   } catch {
     copied.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  if (copyTimer !== undefined) {
+    window.clearTimeout(copyTimer)
+    copyTimer = undefined
+  }
+})
 </script>
 
 <style scoped>
-:global(html) { scroll-behavior: smooth; }
 .yuyu-landing {
   --brand: #2454ff;
   --brand-dark: #173bbd;
@@ -214,7 +259,9 @@ async function copyCode() {
 .yuyu-nav-links a:hover, .yuyu-header a:hover { color: var(--brand); }
 .yuyu-header-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .yuyu-text-button { min-height: 42px; padding: 10px 4px; }
-.yuyu-outline-button, .yuyu-primary-button, .yuyu-secondary-button, .yuyu-copy-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; transition: transform .18s ease, border-color .18s ease, background-color .18s ease, color .18s ease; }
+.yuyu-outline-button, .yuyu-primary-button, .yuyu-secondary-button, .yuyu-copy-button, .yuyu-icon-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; transition: transform .18s ease, border-color .18s ease, background-color .18s ease, color .18s ease; }
+.yuyu-icon-button { width: 40px; min-height: 40px; padding: 0; border: 1px solid #d2dbe8; background: #fff; color: #26364d; }
+.yuyu-icon-button:hover { border-color: #a7b7ce; background: #f4f7fb; }
 .yuyu-outline-button { padding: 9px 13px; border: 1px solid #d2dbe8; background: #fff; color: #26364d !important; }
 .yuyu-primary-button { padding: 11px 17px; border: 1px solid var(--brand); background: var(--brand); color: #fff !important; }
 .yuyu-primary-button:hover { transform: translateY(-1px); background: var(--brand-dark); }
@@ -299,8 +346,8 @@ async function copyCode() {
 .dark .yuyu-landing { --ink: #ecf2fa; --muted: #c0cadd; --line: #2d3a4f; --surface: #111a29; background: #090f1b; color: var(--ink); }
 .dark .yuyu-brand, .dark .yuyu-hero h1, .dark .yuyu-section-heading h2, .dark .yuyu-model-preview h3, .dark .yuyu-feature-card h3, .dark .yuyu-faq-item button, .dark .yuyu-cta-section h2, .dark .yuyu-footer-brand b { color: #f2f5fa; }
 .dark .yuyu-hero-subtitle, .dark .yuyu-hero-description, .dark .yuyu-hero-meta, .dark .yuyu-provider-list, .dark .yuyu-section-heading > div > p:last-child, .dark .yuyu-section-heading > p:last-child, .dark .yuyu-model-preview p, .dark .yuyu-feature-card p, .dark .yuyu-faq-answer p, .dark .yuyu-cta-section > div > p:last-child, .dark .yuyu-footer-brand p, .dark .yuyu-footer nav a, .dark .yuyu-footer small { color: #c0cadd; }
-.dark .yuyu-outline-button, .dark .yuyu-secondary-button { border-color: #44536a; background: #141f30; color: #ecf2fa !important; }
-.dark .yuyu-outline-button:hover, .dark .yuyu-secondary-button:hover { border-color: #7385a0; background: #1a2940; }
+.dark .yuyu-outline-button, .dark .yuyu-secondary-button, .dark .yuyu-icon-button { border-color: #44536a; background: #141f30; color: #ecf2fa !important; }
+.dark .yuyu-outline-button:hover, .dark .yuyu-secondary-button:hover, .dark .yuyu-icon-button:hover { border-color: #7385a0; background: #1a2940; }
 .dark .yuyu-feature-card { border-color: var(--line); background: var(--surface); }
 .dark .yuyu-model-preview, .dark .yuyu-model-preview > div + div, .dark .yuyu-faq-list, .dark .yuyu-faq-item { border-color: var(--line); }
 .dark .yuyu-code-panel { border-color: #34445d; }
@@ -373,7 +420,6 @@ async function copyCode() {
   .yuyu-feature-card { min-height: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :global(html) { scroll-behavior: auto; }
   .yuyu-landing *, .yuyu-landing *::before, .yuyu-landing *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 </style>

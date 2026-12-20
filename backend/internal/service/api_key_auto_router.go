@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
@@ -23,6 +24,7 @@ type APIKeyAutoRouteDecision struct {
 	CandidateGroupIDs []int64
 	Capacity          GroupCapacitySummary
 	Subscription      *UserSubscription
+	CompositeRoute    CompositeRouteDecision
 }
 
 type APIKeyAutoRouteOptions struct {
@@ -304,13 +306,39 @@ type autoRouteGrant struct {
 	needsMaintenance bool
 	platform         string
 	model            string
+	compositeRoute   CompositeRouteDecision
 }
 
 func (d *APIKeyAutoRouteDecision) selectGrant(grant autoRouteGrant, reason string) {
 	d.SelectedGroupID = grant.group.ID
 	d.Routed = d.SelectedGroupID != d.PrimaryGroupID
 	d.Subscription = grant.subscription
+	d.CompositeRoute = grant.compositeRoute
 	d.Reason = reason
+}
+
+func compositePoolAllOpenAIGateway(platforms []string) (allOpenAI, allGeneric bool) {
+	allOpenAI, allGeneric = true, true
+	for _, p := range platforms {
+		if domain.UsesOpenAIGateway(p) {
+			allGeneric = false
+		} else {
+			allOpenAI = false
+		}
+	}
+	return allOpenAI, allGeneric
+}
+
+func compositePoolAllowsMessagesWithoutGroupSwitch(platforms []string) bool {
+	if len(platforms) == 0 {
+		return false
+	}
+	for _, p := range platforms {
+		if p != PlatformAnthropic && p != PlatformGemini && p != PlatformAntigravity && p != PlatformGrok && !IsMultiProtocolAPIKeyProvider(p) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *APIKeyAutoRouter) grant(ctx context.Context, user *User, group *Group, primary bool, model string, opts APIKeyAutoRouteOptions) (autoRouteGrant, error) {
@@ -337,16 +365,42 @@ func (r *APIKeyAutoRouter) grant(ctx context.Context, user *User, group *Group, 
 		if !route.Matched {
 			return grant, ErrGroupNotAllowed
 		}
-		if platform, ok := ResolvedTargetPlatformFromContext(ctx); ok && route.TargetPlatform != platform {
-			return grant, ErrGroupNotAllowed
+		if isCompositePoolDecision(route) {
+			if _, ok := ResolvedTargetPlatformFromContext(ctx); ok {
+				return grant, ErrGroupNotAllowed
+			}
+			if primaryPool := CompositeCandidatePlatformsFromContext(ctx); len(primaryPool) > 0 {
+				pOpenAI, pGeneric := compositePoolAllOpenAIGateway(primaryPool)
+				cOpenAI, cGeneric := compositePoolAllOpenAIGateway(route.CandidatePlatforms)
+				if pOpenAI != cOpenAI || pGeneric != cGeneric {
+					return grant, ErrGroupNotAllowed
+				}
+			}
+			grant.compositeRoute = route
+			grant.platform = PlatformComposite
+			grant.model = public
+		} else {
+			if len(CompositeCandidatePlatformsFromContext(ctx)) > 0 {
+				return grant, ErrGroupNotAllowed
+			}
+			if platform, ok := ResolvedTargetPlatformFromContext(ctx); ok && route.TargetPlatform != platform {
+				return grant, ErrGroupNotAllowed
+			}
+			if upstream, ok := ResolvedUpstreamModelFromContext(ctx); ok && route.UpstreamModel != upstream {
+				return grant, ErrGroupNotAllowed
+			}
+			grant.compositeRoute = route
+			grant.platform, grant.model = route.TargetPlatform, route.UpstreamModel
 		}
-		if upstream, ok := ResolvedUpstreamModelFromContext(ctx); ok && route.UpstreamModel != upstream {
-			return grant, ErrGroupNotAllowed
-		}
-		grant.platform, grant.model = route.TargetPlatform, route.UpstreamModel
 	}
-	if opts.RequireMessagesDispatch && !group.AllowMessagesDispatch && grant.platform != PlatformGrok && !IsMultiProtocolAPIKeyProvider(grant.platform) {
-		return grant, ErrGroupNotAllowed
+	if opts.RequireMessagesDispatch && !group.AllowMessagesDispatch {
+		if isCompositePoolDecision(grant.compositeRoute) {
+			if !compositePoolAllowsMessagesWithoutGroupSwitch(grant.compositeRoute.CandidatePlatforms) {
+				return grant, ErrGroupNotAllowed
+			}
+		} else if grant.platform != PlatformGrok && !IsMultiProtocolAPIKeyProvider(grant.platform) {
+			return grant, ErrGroupNotAllowed
+		}
 	}
 	if opts.RequireBatchImage && (group.Platform != PlatformGemini || !group.AllowBatchImageGeneration) {
 		return grant, ErrBatchImageGroupDisabled
@@ -445,6 +499,7 @@ func (r *APIKeyAutoRouter) schedulableModelCandidates(ctx context.Context, grant
 	forced, _ := ctx.Value(ctxkey.ForcePlatform).(string)
 	mixed := forced == "" && (grant.platform == PlatformAnthropic || grant.platform == PlatformGemini)
 	compositeListing := grant.platform == PlatformComposite && grant.model == ""
+	compositePool := isCompositePoolDecision(grant.compositeRoute)
 	out := make([]Account, 0, len(accounts))
 	for i := range accounts {
 		acc := &accounts[i]
@@ -454,7 +509,11 @@ func (r *APIKeyAutoRouter) schedulableModelCandidates(ctx context.Context, grant
 		if grant.model != "" && (!acc.IsModelSupported(grant.model) || acc.isModelRateLimitedWithContext(ctx, grant.model)) {
 			continue
 		}
-		if !compositeListing && acc.Platform != grant.platform && (!mixed || acc.Platform != PlatformAntigravity || !acc.IsMixedSchedulingEnabled()) {
+		if compositePool {
+			if !slices.Contains(grant.compositeRoute.CandidatePlatforms, acc.Platform) {
+				continue
+			}
+		} else if !compositeListing && acc.Platform != grant.platform && (!mixed || acc.Platform != PlatformAntigravity || !acc.IsMixedSchedulingEnabled()) {
 			continue
 		}
 		if opts.RequireBatchImage {

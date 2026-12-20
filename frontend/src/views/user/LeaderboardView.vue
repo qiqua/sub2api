@@ -1,3 +1,9 @@
+<!--
+ * [INPUT]: 依赖 getLeaderboard 用量排行接口与 AppStore 公开站点配置（用户排行隐藏开关与订阅开关）
+ * [OUTPUT]: 对外提供用户端用量排行榜路由视图 LeaderboardView
+ * [POS]: 位于 views/user 的多维统计视图，按站点隐私与计费模式动态收敛余额用户、订阅用户、模型与密钥排行维度
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+-->
 <template>
   <AppLayout>
     <div class="app-page-scroll mx-auto max-w-[1050px] space-y-5">
@@ -70,18 +76,36 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, getCurrentInstance, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { getLeaderboard, type UsageLeaderboardDimension, type UsageLeaderboardResponse } from '@/api/usage'
+import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t } = useI18n()
+const hasPiniaPlugin = Boolean(getCurrentInstance()?.appContext.config.globalProperties.$pinia)
 const periods = ['today', 'week', 'month'] as const
 const period = ref<(typeof periods)[number]>('today')
-const dimensions: UsageLeaderboardDimension[] = ['balance_users', 'subscription_users', 'models', 'api_keys']
-const dimension = ref<UsageLeaderboardDimension>('balance_users')
+const publicSettings = computed(() => (hasPiniaPlugin ? useAppStore().cachedPublicSettings : undefined))
+const hideUserRanking = computed(() => publicSettings.value?.channel_monitor_hide_user_ranking === true)
+const subscriptionEnabled = computed(() => publicSettings.value?.subscription_enabled !== false)
+const dimensions = computed<UsageLeaderboardDimension[]>(() => {
+  const items: UsageLeaderboardDimension[] = []
+  if (!hideUserRanking.value) {
+    items.push('balance_users')
+    if (subscriptionEnabled.value) items.push('subscription_users')
+  }
+  items.push('models', 'api_keys')
+  return items
+})
+const dimension = ref<UsageLeaderboardDimension>(hideUserRanking.value ? 'models' : 'balance_users')
+watch(dimensions, (allowed) => {
+  if (!allowed.includes(dimension.value) && allowed.length > 0) {
+    dimension.value = allowed[0]
+  }
+})
 const refresh = ref(0)
 const response = ref<UsageLeaderboardResponse | null>(null)
 const loading = ref(false)

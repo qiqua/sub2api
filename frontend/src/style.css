@@ -815,9 +815,11 @@ body {
     'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
+html.dark,
 body.dark,
 .dark body {
   background: #03050a;
+  color: #f3f4f6;
 }
 
 .bg-mesh-gradient {
@@ -825,6 +827,12 @@ body.dark,
   background-image: linear-gradient(rgba(37, 99, 235, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(37, 99, 235, 0.035) 1px, transparent 1px);
   background-size: 46px 46px;
+}
+
+.dark .bg-mesh-gradient {
+  background-color: #03050a;
+  background-image: linear-gradient(rgba(59, 130, 246, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59, 130, 246, 0.045) 1px, transparent 1px);
 }
 
 .btn {
@@ -876,6 +884,10 @@ body.dark,
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }
 
+.dark .glass {
+  background: rgba(9, 13, 22, 0.82);
+}
+
 .sidebar {
   width: 14rem;
   background: #fff;
@@ -885,6 +897,12 @@ body.dark,
 
 .sidebar.w-\[72px\] {
   width: 72px;
+}
+
+@media (min-width: 1024px) {
+  .sidebar.lg\:w-\[72px\] {
+    width: 72px;
+  }
 }
 
 .sidebar-link {
@@ -917,7 +935,7 @@ body.dark,
   border-color: rgba(51, 65, 85, 0.8);
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .sidebar {
     width: 14rem;
   }

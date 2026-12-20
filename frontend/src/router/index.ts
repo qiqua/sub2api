@@ -387,15 +387,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/recharge-center',
     name: 'RechargeCenter',
-    component: () => import('@/views/user/RechargeCenterView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Recharge Center',
-      titleKey: 'rechargeCenter.title',
-      descriptionKey: 'rechargeCenter.description',
-      requiresPayment: true
-    }
+    redirect: '/purchase'
   },
   {
     path: '/orders',
@@ -1053,6 +1045,8 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
+      '/admin/oauth-import-config',
+      '/admin/oauth-429',
       '/subscriptions',
       '/redeem'
     ]

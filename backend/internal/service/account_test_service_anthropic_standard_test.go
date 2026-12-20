@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -12,6 +13,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/stretchr/testify/require"
 )
+
+func createClaudeAccountTestPayload(account *Account, modelID string) (map[string]any, error) {
+	return createClaudeAccountProbePayload(context.Background(), account, modelID)
+}
 
 func TestIsOfficialAnthropicAPIBaseURL(t *testing.T) {
 	tests := []struct {

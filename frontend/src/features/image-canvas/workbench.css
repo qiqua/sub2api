@@ -82,7 +82,7 @@
 .image-canvas .canvas-load { display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; }
 .image-canvas .canvas-error { overflow-wrap: anywhere; color: var(--canvas-text); border: 1px solid var(--canvas-line); background: var(--canvas-soft); padding: .6rem; }
 .image-canvas .canvas-notice { position: absolute; z-index: 4; top: 3.8rem; left: .7rem; display: flex; align-items: center; gap: .6rem; max-width: min(36rem, calc(100% - 1.4rem)); padding: .35rem .75rem; background: var(--canvas-panel); border: 1px solid var(--canvas-line); border-radius: .4rem; overflow-wrap: anywhere; }
-.image-canvas .canvas-dialog { width: min(30rem, calc(100% - 1.5rem)); max-height: 88dvh; margin: auto; padding: 1.25rem; border: 1px solid var(--canvas-line); border-radius: .6rem; color: var(--canvas-text); background: var(--canvas-panel); }
+.image-canvas .canvas-dialog { width: min(30rem, calc(100% - 1.5rem)); max-height: 88dvh; overflow-y: auto; margin: auto; padding: 1.25rem; border: 1px solid var(--canvas-line); border-radius: .6rem; color: var(--canvas-text); background: var(--canvas-panel); }
 .image-canvas .canvas-dialog[open] { display: grid; gap: .9rem; }
 .image-canvas dialog:modal { overscroll-behavior: contain; }
 .image-canvas dialog::backdrop { background: rgb(15 23 42 / 55%); overflow: hidden; overscroll-behavior: contain; }

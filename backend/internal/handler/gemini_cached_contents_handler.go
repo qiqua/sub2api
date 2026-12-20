@@ -113,6 +113,10 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 	}
 	modelName := req.Model
 	reqLog = reqLog.With(zap.String("model", modelName))
+	apiKey = applyAPIKeyAutoRoute(c, h.apiKeyAutoRouter, reqLog, apiKey, modelName)
+	if apiKey == nil {
+		return
+	}
 
 	setOpsRequestContext(c, modelName, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(false, false)))

@@ -755,33 +755,31 @@ func (s *ChannelMonitorV3Service) Status(ctx context.Context, viewer ChannelMoni
 	}
 	var latestFacts *ChannelMonitorV3Facts
 	latestFirst := current.Add(-time.Duration(cfg.Cells-1) * interval)
+	if !window.Latest && len(groupIDs) > 0 {
+		if latestFacts, err = s.repo.SlotFacts(ctx, groupIDs, latestFirst, current.Add(interval), interval, true); err != nil {
+			return nil, err
+		}
+		if err := s.attachProbes(ctx, latestFacts, probed, latestFirst, current.Add(interval), interval); err != nil {
+			return nil, err
+		}
+	}
 
 	byCategory := map[int64][]ChannelMonitorV3ComponentStatus{}
 	for _, component := range visible {
 		item := s.componentStatus(*cfg, component, facts, totals, first, interval, viewer)
+		latestItem := item
+		if !window.Latest && latestFacts != nil {
+			latestItem = s.componentStatus(*cfg, component, latestFacts, totals, latestFirst, interval, viewer)
+		}
 		if cfg.FeaturedComponentID != nil && *cfg.FeaturedComponentID == component.ID {
-			featured := item
-			if !window.Latest {
-				// The featured card always shows the current window.
-				if latestFacts == nil {
-					if latestFacts, err = s.repo.SlotFacts(ctx, []int64{component.GroupID}, latestFirst, current.Add(interval), interval, true); err != nil {
-						return nil, err
-					}
-					if err := s.attachProbes(ctx, latestFacts, cfg.IdleProbe.probedGroups([]int64{component.GroupID}), latestFirst, current.Add(interval), interval); err != nil {
-						return nil, err
-					}
-				}
-				featured = s.componentStatus(*cfg, component, latestFacts, totals, latestFirst, interval, viewer)
-			}
+			featured := latestItem
 			status.Featured = &featured
 		}
 		if component.CategoryID != nil {
 			byCategory[*component.CategoryID] = append(byCategory[*component.CategoryID], item)
 		}
-		if window.Latest {
-			if runs := channelMonitorV3RunsFromCells(component, item.Cells, interval, now, false); len(runs) > 0 && runs[len(runs)-1].EndedAt == nil {
-				status.OpenIncidents++
-			}
+		if runs := channelMonitorV3RunsFromCells(component, latestItem.Cells, interval, now, false); len(runs) > 0 && runs[len(runs)-1].EndedAt == nil {
+			status.OpenIncidents++
 		}
 	}
 	for _, category := range categories {

@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="min-w-0 space-y-6 text-gray-900 dark:text-gray-100">
+    <div class="app-page-scroll min-w-0 space-y-6 text-gray-900 dark:text-gray-100">
       <section class="card space-y-4 p-4 sm:p-6" aria-labelledby="oauth429-policy">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="oauth429-policy" class="text-lg font-semibold">{{ t('admin.oauth429.policy') }}</h2>
@@ -106,15 +106,15 @@ async function save() {
     feedback.value = 'badNumbers'
     return
   }
-  const models = cfg.limit_models ? modelsText.value.trim().split(/\r?\n/).map(s => s.trim()) : []
-  if (models.length > 200 || new Set(models).size !== models.length || models.some(s => !s || /[*?]/.test(s) || s.includes('\0') || new TextEncoder().encode(s).length > 256)) {
+  const models = cfg.limit_models ? modelsText.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : []
+  if ((cfg.limit_models && models.length === 0) || models.length > 200 || new Set(models).size !== models.length || models.some(s => /[*?]/.test(s) || s.includes('\0') || new TextEncoder().encode(s).length > 256)) {
     feedback.value = 'badModels'
     modelsInput.value?.focus()
     return
   }
-  const groups = cfg.remove_groups ? groupsText.value.split(/[,，]/).map(s => s.trim()) : []
+  const groups = cfg.remove_groups ? groupsText.value.split(/[,，]/).map(s => s.trim()).filter(Boolean) : []
   const ids = groups.map(Number)
-  if (ids.length > 200 || new Set(ids).size !== ids.length || groups.some((s, i) => !/^\d+$/.test(s) || !Number.isSafeInteger(ids[i]) || ids[i] < 1)) {
+  if ((cfg.remove_groups && groups.length === 0) || ids.length > 200 || new Set(ids).size !== ids.length || groups.some((s, i) => !/^\d+$/.test(s) || !Number.isSafeInteger(ids[i]) || ids[i] < 1)) {
     feedback.value = 'badGroups'
     groupsInput.value?.focus()
     return

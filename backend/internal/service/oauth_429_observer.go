@@ -1,5 +1,12 @@
 package service
 
+/**
+ * [INPUT]: 依赖 internal/pkg/openai 模型归一化能力、ctxkey 请求上下文与 Codex 限流响应头解析器
+ * [OUTPUT]: 对外提供 OAuth429ReviewModel、OAuth429RouteMatches、OAuth429RouteHash 及业务 429 采样方法
+ * [POS]: 位于 service 层 OpenAI OAuth 限流复测观测入口，在真实业务响应返回后异步投递高阶模型 429 样本
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"context"
 	"crypto/sha256"
@@ -11,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/tidwall/gjson"
 )
 
@@ -20,11 +28,12 @@ const (
 )
 
 func OAuth429ReviewModel(model string) bool {
-	switch normalizeKnownOpenAICodexModel(model) {
-	case "gpt-5.6-sol", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra":
+	canonical := normalizeKnownOpenAICodexModel(model)
+	switch canonical {
+	case "gpt-5.6-sol", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra":
 		return true
 	}
-	return false
+	return openai.GPT63ModelID(canonical) != ""
 }
 
 func OAuth429RouteMatches(a *Account, requestModel, model, endpoint string, compactFallback ...string) bool {

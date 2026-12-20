@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -129,6 +130,15 @@ func (s *OpenAIGatewayService) finishExcelBPS(ctx context.Context, c *gin.Contex
 	if ctx.Err() != nil {
 		result.ClientDisconnect = ctx.Err() == context.Canceled
 		return failure(ctx.Err())
+	}
+	if scanErr := scanner.Err(); scanErr != nil {
+		if errors.Is(scanErr, bufio.ErrTooLong) {
+			return failure(&excelBPSStatusError{502, "basispoints_response_too_large"})
+		}
+		if errors.Is(scanErr, basispoints.ErrStreamProgressTimeout) {
+			return failure(&excelBPSStatusError{504, "basispoints_stream_timeout"})
+		}
+		return failure(&excelBPSStatusError{502, "basispoints_stream_incomplete"})
 	}
 	return failure(&excelBPSStatusError{502, "basispoints_stream_incomplete"})
 }

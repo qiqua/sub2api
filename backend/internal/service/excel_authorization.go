@@ -267,11 +267,21 @@ func (s *ExcelAuthorizationService) Complete(ctx context.Context, id, actor int6
 	if a.GetChatGPTAccountID() != p.Workspace || a.GetChatGPTUserID() != p.User {
 		return ErrExcelConflict
 	}
-	ctx, err = excelProviderContext(ctx, a)
-	if err != nil {
-		return err
+	var t excelTokens
+	exchange := func(runCtx context.Context) error {
+		providerCtx, ctxErr := excelProviderContext(runCtx, a)
+		if ctxErr != nil {
+			return ctxErr
+		}
+		var exErr error
+		t, exErr = s.provider.exchange(providerCtx, code, p.Verifier, p.Nonce)
+		return exErr
 	}
-	t, err := s.provider.exchange(ctx, code, p.Verifier, p.Nonce)
+	if s.probeExit != nil {
+		err = s.probeExit(ctx, a, exchange)
+	} else {
+		err = exchange(ctx)
+	}
 	if err == nil && (!s.provider.accepts(t) || t.AccountID != p.Workspace || t.UserID != p.User) {
 		err = ErrExcelRejected
 	}

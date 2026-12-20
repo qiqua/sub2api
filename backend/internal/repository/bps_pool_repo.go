@@ -29,7 +29,7 @@ const bpsAccountEligible = `a.deleted_at IS NULL AND a.platform = 'openai' AND a
 	AND a.parent_account_id IS NULL
 	AND lower(btrim(coalesce(a.credentials->>'plan_type',''), ` + bpsTrimChars + `) COLLATE "C") <> 'free'
 	AND lower(btrim(coalesce(a.credentials->>'auth_mode',''), ` + bpsTrimChars + `) COLLATE "C") NOT IN ('agentidentity','personalaccesstoken','personal_access_token')
-	AND lower(btrim(coalesce(a.credentials->>'openai_auth_mode',''), ` + bpsTrimChars + `) COLLATE "C") NOT IN ('personalaccesstoken','personal_access_token')`
+	AND lower(btrim(coalesce(a.credentials->>'openai_auth_mode',''), ` + bpsTrimChars + `) COLLATE "C") NOT IN ('agentidentity','personalaccesstoken','personal_access_token')`
 
 const bpsPoolEnabled = `a.extra @> '{"openai_excel_bps":true}'::jsonb`
 const bpsPoolEligible = bpsAccountEligible + ` AND ` + bpsPoolEnabled

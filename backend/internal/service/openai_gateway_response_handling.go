@@ -1110,9 +1110,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				continue
 			}
 			if stageFirstOutput {
-				if guardFirstOutput && firstTokenMs == nil {
+				if guardFirstOutput && firstTokenMs == nil && (ttftMode != OpenAITTFTModeVisible || !firstUpstreamSSESeen) {
 					// Keep the current account attempt fully uncommitted until the first
-					// semantic SSE event arrives so a slow account can still fail over.
+					// semantic SSE event arrives (or, in visible-TTFT mode, until the
+					// upstream preamble disarms first-event failover) so a slow account
+					// can still fail over cleanly.
 					continue
 				}
 				// Bypass attempt-local buffered frames. The stable SSE headers may be

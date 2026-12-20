@@ -186,3 +186,33 @@ func TestTypeSafeGroupsRejectNonSystemOneProtocolsBeforeScheduling(t *testing.T)
 		})
 	}
 }
+
+func TestSystemOneResolvesCompositeUpstreamAliasToJevLatest(t *testing.T) {
+	const aliasedBody = `{"model":"my-jev","state":"sample","questions":{"q":{"type":"noul","instructions":"Evaluate"}}}`
+	c, recorder := newTypeSafeGroupContext(t, "/v1/systemone", aliasedBody, service.PlatformComposite)
+	c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), service.CompositeRouteDecision{
+		Matched:        true,
+		Source:         service.CompositeRouteSourceExplicit,
+		GroupID:        9,
+		PublicModel:    "my-jev",
+		TargetPlatform: service.PlatformTypeSafe,
+		UpstreamModel:  "jev-latest",
+	}))
+	slotChecked := false
+	cache := &concurrencyCacheMock{
+		acquireUserSlotFn: func(_ context.Context, _ int64, _ int, _ string) (bool, error) {
+			slotChecked = true
+			return false, errors.New("stop before billing")
+		},
+	}
+	h := &GatewayHandler{
+		cfg:               &config.Config{Gateway: config.GatewayConfig{MaxBodySize: 1 << 20}},
+		gatewayService:    &service.GatewayService{},
+		concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, 0),
+	}
+
+	h.SystemOne(c)
+
+	require.True(t, slotChecked, "aliased model resolved to jev-latest must pass envelope validation")
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code, recorder.Body.String())
+}

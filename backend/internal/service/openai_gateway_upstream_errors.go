@@ -279,7 +279,7 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 	if isClaudeSafeguardForAccount(account, statusCode, upstreamBody) {
 		return false
 	}
-	if IsUpstreamContextRejection(statusCode, upstreamBody) || isOpenAIModelContext413(statusCode, upstreamBody) || isOpenAIContextWindowError(upstreamMsg, upstreamBody) {
+	if IsUpstreamContextRejection(statusCode, upstreamBody) || isOpenAIModelContext413(statusCode, upstreamBody) {
 		return false
 	}
 	if isOpenAIHTTPUpstreamAccessStateError(statusCode, upstreamMsg, upstreamBody) {

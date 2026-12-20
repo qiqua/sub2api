@@ -247,6 +247,7 @@ const validationError = computed(() => {
 })
 const canSubmit = computed(() =>
   pendingKeys.value.length > 0 && Object.values(enabled).some(Boolean)
+  && (!enabled.concurrency_limit || parseKeyConcurrencyLimit(concurrencyLimit.value) !== undefined)
   && !validationError.value && !submitting.value
 )
 

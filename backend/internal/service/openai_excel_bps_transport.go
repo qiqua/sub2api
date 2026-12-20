@@ -119,7 +119,15 @@ func (s *OpenAIGatewayService) doExcelBPSHTTP(ctx context.Context, account *Acco
 	if resp.StatusCode == http.StatusProxyAuthRequired {
 		exit.ReportProxyAuth()
 	}
-	resp.Body = &excelBPSHeldBody{ReadCloser: resp.Body, release: hold, exit: exit}
+	heldBody := io.ReadCloser(&excelBPSHeldBody{ReadCloser: resp.Body, release: hold, exit: exit})
+	if target == basispoints.ResponsesURL && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		idleTimeout := 180 * time.Second
+		if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
+			idleTimeout = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
+		}
+		heldBody = basispoints.WithProgressTimeout(ctx, heldBody, idleTimeout)
+	}
+	resp.Body = heldBody
 	s.UpdateCodexUsageSnapshotFromHeaders(ctx, account.ID, resp.Header)
 	return resp, nil
 }

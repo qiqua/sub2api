@@ -12,7 +12,7 @@
         <span class="max-w-[12rem] truncate">{{ siteName }}</span>
       </router-link>
       <div class="flex items-center gap-2">
-        <router-link to="/home" class="auth-topbar-link hidden sm:inline-flex">首页</router-link>
+        <router-link to="/home" class="auth-topbar-link hidden sm:inline-flex">{{ homeLabel }}</router-link>
         <LocaleSwitcher />
       </div>
     </header>
@@ -57,15 +57,19 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 
+const { locale } = useI18n()
 const appStore = useAppStore()
+const isZh = computed(() => String(locale.value || 'zh').toLowerCase().startsWith('zh'))
+const homeLabel = computed(() => (isZh.value ? '首页' : 'Home'))
 
 const siteName = computed(() => appStore.siteName || '小明 API')
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '/xiaoming-logo.svg', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || '统一模型接入与用量工作台')
+const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || (isZh.value ? '统一模型接入与用量工作台' : 'Unified AI Model Gateway & Usage Console'))
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
 const currentYear = computed(() => new Date().getFullYear())
@@ -176,6 +180,16 @@ onMounted(() => {
 :global(.dark) .auth-topbar {
   border-color: rgba(148, 163, 184, 0.16);
   background: rgba(15, 23, 42, 0.82);
+  box-shadow: 0 20px 50px -34px rgba(0, 0, 0, 0.7);
+}
+
+:global(.dark) .auth-topbar-link {
+  color: #cbd5e1;
+}
+
+:global(.dark) .auth-topbar-link:hover {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
 }
 
 :global(.dark) .auth-brand-title {

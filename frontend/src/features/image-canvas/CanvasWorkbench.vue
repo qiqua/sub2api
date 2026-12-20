@@ -212,7 +212,7 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     if (key === 'y' || event.shiftKey) redo(); else undo()
   } else if (key === 'escape') select(null)
-  else if (key === 'delete' && selected.value && !selectedBusy.value) removeNode()
+  else if ((key === 'delete' || key === 'backspace') && selected.value && !selectedBusy.value) removeNode()
 }
 async function projectAction(action: () => Promise<void>) {
   projectError.value = ''

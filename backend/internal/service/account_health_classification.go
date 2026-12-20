@@ -1,5 +1,12 @@
 package service
 
+/**
+ * [INPUT]: 依赖 net/http 状态码常量与账号连通性探测返回的原始状态及错误文本
+ * [OUTPUT]: 对外提供账号健康状态/故障分类常量与 ClassifyAccountHealthCheckError 归类函数
+ * [POS]: 位于 service 层健康巡检分类入口，供账号后台巡检与自动处置策略精确区分 402 欠费、配额耗尽、401/403 认证失效与代理异常
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"net/http"
 	"regexp"
@@ -41,11 +48,11 @@ func ClassifyAccountHealthCheckError(testStatus, errMsg string) (status, categor
 	httpStatus = extractAccountHealthHTTPStatus(lower)
 	errorCode = extractAccountHealthErrorCode(lower)
 
-	if accountHealthContainsAny(lower, "insufficient_quota", "insufficient quota", "quota exhausted", "quota_exhausted", "quota exceeded", "quota_exceeded", "check quota", "usage limit", "usage_limit", "credit", "credits", "billing hard limit", "billing_hard_limit") {
-		return AccountHealthStatusRateLimited, AccountHealthCategoryQuotaExhausted, httpStatus, errorCode
-	}
-	if httpStatus == http.StatusPaymentRequired || accountHealthContainsAny(lower, "payment required", "payment_required", "billing required", "billing_required") {
+	if httpStatus == http.StatusPaymentRequired || accountHealthContainsAny(lower, "payment required", "payment_required", "billing required", "billing_required", "credit balance is too low", "insufficient credits", "out of credits", "insufficient balance") {
 		return AccountHealthStatusUnavailable, AccountHealthCategoryPaymentRequired, httpStatus, errorCode
+	}
+	if accountHealthContainsAny(lower, "insufficient_quota", "insufficient quota", "quota exhausted", "quota_exhausted", "quota exceeded", "quota_exceeded", "check quota", "usage limit", "usage_limit", "billing hard limit", "billing_hard_limit") {
+		return AccountHealthStatusRateLimited, AccountHealthCategoryQuotaExhausted, httpStatus, errorCode
 	}
 	if httpStatus == http.StatusTooManyRequests || accountHealthContainsAny(lower, "rate_limit", "rate limit", "too many requests", "ratelimited", "rate-limited") {
 		return AccountHealthStatusRateLimited, AccountHealthCategoryRateLimited, httpStatus, errorCode

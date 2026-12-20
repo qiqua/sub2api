@@ -324,9 +324,9 @@ const categoryEditor = reactive({ show: false, id: 0, name: '', description: '' 
 
 const siteMode = computed(() => (appStore.cachedPublicSettings?.channel_monitor_enabled === false ? 'off' : getChannelMonitorMode()))
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== original.value)
-const intervalOptions = MONITOR_V3_INTERVALS.map((value) => ({ value, label: t('channelMonitorV3.admin.minutes', { count: value }) }))
-const rangeOptions = MONITOR_V3_RANGES.map((value) => ({ value, label: t(`channelMonitorV3.page.availabilityRange.r${value}`) }))
-const ttftOptions = MONITOR_V3_TTFT_THRESHOLDS.map((value) => ({ value, label: t('channelMonitorV3.admin.seconds', { count: value / 1000 }) }))
+const intervalOptions = computed(() => MONITOR_V3_INTERVALS.map((value) => ({ value, label: t('channelMonitorV3.admin.minutes', { count: value }) })))
+const rangeOptions = computed(() => MONITOR_V3_RANGES.map((value) => ({ value, label: t(`channelMonitorV3.page.availabilityRange.r${value}`) })))
+const ttftOptions = computed(() => MONITOR_V3_TTFT_THRESHOLDS.map((value) => ({ value, label: t('channelMonitorV3.admin.seconds', { count: value / 1000 }) })))
 const percent = (key: 'down_error_rate' | 'degraded_error_rate') => computed({
   get: () => Math.round((draft.value?.[key] || 0) * 1000) / 10,
   set: (value: number) => { if (draft.value) draft.value[key] = Math.round((Number(value) || 0) * 10) / 1000 },

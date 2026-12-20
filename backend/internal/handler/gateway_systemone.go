@@ -1,10 +1,19 @@
 package handler
 
+/**
+ * [INPUT]: 依赖 internal/pkg/typesafe 信封校验器、APIKeyAutoRouter、Composite 平台守卫与 GatewayService
+ * [OUTPUT]: 对外提供 GatewayHandler.SystemOne 处理器与 rejectSystemOneOnlyPlatform 协议隔离守卫
+ * [POS]: 位于 handler 层 TypeSafe 原生协议入口，支持自动路由与渠道/合成模型别名归一至 jev-latest 后安全转发计费
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
@@ -13,6 +22,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 )
 
@@ -63,32 +73,61 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		h.errorResponse(c, status, "invalid_request_error", message)
 		return
 	}
-	model, err := typesafe.ValidateSystemOneRequest(body)
+	rawModel, err := typesafe.ValidateSystemOneEnvelope(body)
 	if err != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	apiKey = applyAPIKeyAutoRoute(c, h.apiKeyAutoRouter, reqLog, apiKey, model)
+	if strings.TrimSpace(rawModel) != rawModel {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("model must be %s", typesafe.JevLatestModel))
+		return
+	}
+	requestedModel := clientRequestedModel(c, rawModel)
+	apiKey = applyAPIKeyAutoRoute(c, h.apiKeyAutoRouter, reqLog, apiKey, requestedModel)
 	if apiKey == nil {
 		return
 	}
-	ensureCompositeTargetPlatform(c, apiKey, model)
+	ensureCompositeTargetPlatform(c, apiKey, requestedModel)
 	if apiKey.Group.Platform != service.PlatformTypeSafe &&
-		(apiKey.Group.Platform != service.PlatformComposite || !compositeTargetPlatformAllowed(c, apiKey, model, service.PlatformTypeSafe)) {
+		(apiKey.Group.Platform != service.PlatformComposite || !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformTypeSafe)) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "System One is only available for TypeSafe and compatible Composite groups")
 		return
 	}
-	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolTypeSafeSystemOne, model, body); decision != nil && !decision.AllowNextStage {
+	var channelMapping service.ChannelMappingResult
+	if h.gatewayService != nil {
+		channelMapping, _ = h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, requestedModel)
+	} else {
+		channelMapping = service.ChannelMappingResult{MappedModel: requestedModel}
+	}
+	model := rawModel
+	if upstreamModel, ok := service.ResolvedUpstreamModelFromContext(c.Request.Context()); ok && strings.TrimSpace(upstreamModel) != "" {
+		model = strings.TrimSpace(upstreamModel)
+	}
+	if model != typesafe.JevLatestModel && channelMapping.Mapped && strings.TrimSpace(channelMapping.MappedModel) != "" {
+		model = strings.TrimSpace(channelMapping.MappedModel)
+	}
+	if model != typesafe.JevLatestModel {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("model must be %s", typesafe.JevLatestModel))
+		return
+	}
+	if rawModel != typesafe.JevLatestModel {
+		rewritten, rewriteErr := sjson.SetBytes(body, "model", typesafe.JevLatestModel)
+		if rewriteErr != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON request")
+			return
+		}
+		body = rewritten
+	}
+	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolTypeSafeSystemOne, requestedModel, body); decision != nil && !decision.AllowNextStage {
 		h.anthropicSecurityAuditError(c, decision)
 		return
 	}
 
-	setOpsRequestContext(c, model, false)
+	setOpsRequestContext(c, requestedModel, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeSync))
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
 	c.Request = c.Request.WithContext(pricingCtx)
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, model)
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
 	streamStarted := false
@@ -130,9 +169,14 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		if failoverClientGone(c) {
 			return
 		}
-		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, "", model, fs.FailedAccountIDs, "", subject.UserID)
-		if err == nil && (selection == nil || selection.Account == nil) {
-			err = service.ErrNoAvailableAccounts
+		var selection *service.AccountSelectionResult
+		if len(fs.FailedAccountIDs) == 0 && requestedModel != model && h.gatewayService.IsModelRestrictedByChannelPricing(c.Request.Context(), apiKey.GroupID, requestedModel) {
+			err = fmt.Errorf("%w supporting model: %s (channel pricing restriction)", service.ErrNoAvailableAccounts, requestedModel)
+		} else {
+			selection, err = h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, "", model, fs.FailedAccountIDs, "", subject.UserID)
+			if err == nil && (selection == nil || selection.Account == nil) {
+				err = service.ErrNoAvailableAccounts
+			}
 		}
 		if err != nil {
 			if failoverClientGone(c) {
@@ -140,7 +184,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
-				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, model, model, service.PlatformTypeSafe)
+				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestedModel, model, service.PlatformTypeSafe)
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -251,7 +295,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		}
 
 		c.Data(result.StatusCode, result.ContentType, result.Body)
-		h.recordSystemOneUsage(c, apiKey, account, subscription, channelMapping, model, body, result, subject.UserID, pricingAt)
+		h.recordSystemOneUsage(c, apiKey, account, subscription, channelMapping, requestedModel, body, result, subject.UserID, pricingAt)
 		return
 	}
 }

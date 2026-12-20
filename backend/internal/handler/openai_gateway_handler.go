@@ -3941,10 +3941,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					return openAIWSTurnAccessDenied(nil)
 				}
 				accountMaxConcurrency = latest.Concurrency
-				if err := authorizeOpenAIWSTurnAccount(key.Group, latest, requestPlatform, mapped, image, attemptCompact); err != nil {
+				acctPlatform := requestPlatform
+				if acctPlatform == service.PlatformComposite {
+					poolCandidates, isPool := compositeAccountPoolCandidates(c)
+					if !isPool || !slices.Contains(poolCandidates, latest.Platform) {
+						return openAIWSTurnAccessDenied(nil)
+					}
+					acctPlatform = latest.Platform
+				}
+				if err := authorizeOpenAIWSTurnAccount(key.Group, latest, acctPlatform, mapped, image, attemptCompact); err != nil {
 					return err
 				}
-				if !service.GroupAllowsImageGeneration(fresh.Group) && (service.IsImageGenerationIntentForPlatformValidated("/v1/responses", mapped, nil, requestPlatform) || service.IsImageGenerationIntentForPlatformValidated("/v1/responses", account.GetMappedModel(mapped), nil, requestPlatform)) {
+				if !service.GroupAllowsImageGeneration(fresh.Group) && (service.IsImageGenerationIntentForPlatformValidated("/v1/responses", mapped, nil, acctPlatform) || service.IsImageGenerationIntentForPlatformValidated("/v1/responses", account.GetMappedModel(mapped), nil, acctPlatform)) {
 					return openAIWSTurnAccessDenied(nil)
 				}
 				c.Set(string(middleware2.ContextKeyAPIKey), key)

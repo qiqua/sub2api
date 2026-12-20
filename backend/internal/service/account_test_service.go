@@ -352,10 +352,6 @@ func shouldUseStandardAnthropicAPIKeyProbe(account *Account) bool {
 	return isOfficialAnthropicAPIBaseURL(account.GetBaseURL())
 }
 
-func createClaudeAccountTestPayload(account *Account, modelID string) (map[string]any, error) {
-	return createClaudeAccountProbePayload(context.Background(), account, modelID)
-}
-
 func createClaudeAccountProbePayload(ctx context.Context, account *Account, modelID string) (map[string]any, error) {
 	if shouldUseStandardAnthropicAPIKeyProbe(account) {
 		if run := manualChallengeFromContext(ctx); run != nil {
@@ -578,6 +574,9 @@ func (s *AccountTestService) testOllamaCloudAccountConnection(c *gin.Context, ac
 	}
 	switch account.GetAPIProtocol() {
 	case APIProtocolAdaptive:
+		if manualChallengeFromContext(c.Request.Context()) != nil {
+			return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
+		}
 		// 复用 CN adaptive 三端点探针：base_url 解析、Anthropic Bearer 头与
 		// Responses 无状态归一化均已按 ollama_cloud 适配。
 		return s.testCNProviderAdaptiveConnection(c, account, testModelID, prompt)

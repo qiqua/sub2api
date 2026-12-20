@@ -48,15 +48,22 @@ func (r *channelMonitorV3Gateway) RunProbe(ctx context.Context, groupID int64, m
 	platform := group.Platform
 	ctx = r.gateway.withGroupContext(ctx, group)
 	ctx = withQualityRouteGroup(ctx, &groupID)
+	isPool := false
+	allOpenAIPool := false
 	if platform == PlatformComposite {
 		decision, ok, err := r.gateway.resolveCompositeRouteDecision(ctx, group, model, CompositeRouteEndpointChatCompletions)
 		if err != nil || !ok {
 			return "", 0, nil, errors.New("probe model has no active composite route")
 		}
 		ctx = WithCompositeRouteDecision(ctx, decision)
-		platform = decision.TargetPlatform
-		if decision.UpstreamModel != "" {
-			model = decision.UpstreamModel
+		if isCompositePoolDecision(decision) {
+			isPool = true
+			allOpenAIPool, _ = compositePoolAllOpenAIGateway(decision.CandidatePlatforms)
+		} else {
+			platform = decision.TargetPlatform
+			if decision.UpstreamModel != "" {
+				model = decision.UpstreamModel
+			}
 		}
 	}
 	mapping, restricted := r.gateway.ResolveChannelMappingAndRestrict(ctx, &groupID, model)
@@ -64,14 +71,18 @@ func (r *channelMonitorV3Gateway) RunProbe(ctx context.Context, groupID int64, m
 		return "", 0, nil, errors.New("probe model restricted by channel")
 	}
 	forwardModel := model
-	if mapping.Mapped {
+	if mapping.Mapped && !isPool {
 		forwardModel = mapping.MappedModel
 	}
 	var selected *AccountSelectionResult
-	if domain.UsesOpenAIGateway(platform) {
-		selected, _, err = r.openai.SelectAccountWithSchedulerForCapability(ctx, &groupID, "", "", forwardModel, nil, OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityChatCompletions, false, false, true, platform)
+	if domain.UsesOpenAIGateway(platform) || allOpenAIPool {
+		schedPlatform := platform
+		if allOpenAIPool {
+			schedPlatform = PlatformComposite
+		}
+		selected, _, err = r.openai.SelectAccountWithSchedulerForCapability(ctx, &groupID, "", "", forwardModel, nil, OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityChatCompletions, false, false, true, schedPlatform)
 	} else {
-		selected, err = r.gateway.SelectAccountWithLoadAwareness(ctx, &groupID, "", model, nil, "", 0)
+		selected, err = r.gateway.SelectAccountWithLoadAwareness(ctx, &groupID, "", forwardModel, nil, "", 0)
 	}
 	if err != nil || selected == nil || selected.Account == nil {
 		return "", 0, nil, ErrNoAvailableAccounts
@@ -93,7 +104,7 @@ func (r *channelMonitorV3Gateway) RunProbe(ctx context.Context, groupID int64, m
 	}
 	ctx = ContextWithSelectionProfitGate(ctx, selected)
 	var veto bool
-	if domain.UsesOpenAIGateway(platform) {
+	if domain.UsesOpenAIGateway(platform) || (isPool && domain.UsesOpenAIGateway(account.Platform)) {
 		account, veto, _ = r.openai.ProfitControlVetoLatest(ctx, account)
 	} else {
 		account, veto, _ = r.gateway.GatewayProfitControlVetoLatest(ctx, account)
@@ -105,7 +116,7 @@ func (r *channelMonitorV3Gateway) RunProbe(ctx context.Context, groupID int64, m
 }
 
 func (r *channelMonitorV3Gateway) complete(ctx context.Context, account *Account, model, prompt, effort string) (string, int64, *float64, error) {
-	payload := map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": prompt}}, "max_completion_tokens": 256}
+	payload := map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": prompt}}, "max_completion_tokens": 1024}
 	if effort != "" {
 		payload["reasoning_effort"] = effort
 	}

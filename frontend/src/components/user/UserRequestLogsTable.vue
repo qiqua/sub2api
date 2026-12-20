@@ -1,3 +1,9 @@
+<!--
+ * [INPUT]: 依赖 UsageView 传入的分页 UsageLog 列表、筛选槽位、操作槽位及密钥/分组名称映射
+ * [OUTPUT]: 对外提供用户请求日志表格组件及 sort/refresh/reset/update:page/update:pageSize 事件
+ * [POS]: 位于 components/user 的请求级明细渲染器，统一展示首字延迟、TPS、含缓存写入分母的真实缓存命中率与深色主题样式
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+-->
 <template>
   <section class="request-log-shell">
     <div class="request-log-filter" :class="{ 'is-open': filtersOpen }">
@@ -19,6 +25,7 @@
           <p>{{ t('usage.requestLog.range', { start: rangeStart, end: rangeEnd, total }) }}</p>
         </div>
         <div class="heading-actions">
+          <slot name="actions" />
           <button type="button" class="outline-action" @click="$emit('reset')">{{ t('common.reset') }}</button>
           <button type="button" class="outline-action primary" :disabled="loading" @click="$emit('refresh')">
             <Icon name="refresh" size="sm" />{{ t('common.refresh') }}
@@ -168,7 +175,13 @@ function formatDate(value: string) { const d = new Date(value); return `${String
 function shortId(value: string) { return value ? `${value.slice(0, 10)}...` : '-' }
 function compact(value: number | null | undefined) { const n = Number(value || 0); return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n) }
 function seconds(value: number | null | undefined) { return value == null ? '-' : `${(value / 1000).toFixed(2)}s` }
-function cacheRate(row: UsageLog) { const input = Number(row.input_tokens || 0); const read = Number(row.cache_read_tokens || 0); return input + read ? `${((read / (input + read)) * 100).toFixed(1)}%` : '0.0%' }
+function cacheRate(row: UsageLog) {
+  const input = Number(row.input_tokens || 0)
+  const read = Number(row.cache_read_tokens || 0)
+  const creation = Number(row.cache_creation_tokens || 0)
+  const prompt = input + read + creation
+  return prompt > 0 ? `${((read / prompt) * 100).toFixed(1)}%` : '-'
+}
 function latencyClass(value: number | null | undefined) { return Number(value || 0) > 10000 ? 'latency-slow' : Number(value || 0) > 5000 ? 'latency-warn' : 'latency-good' }
 function keyName(row: UsageLog) { return row.api_key?.name || props.apiKeyNames[row.api_key_id] || row.api_key_id || '-' }
 function groupName(row: UsageLog) { return row.group?.name || (row.group_id != null ? props.groupNames[row.group_id] : '') || '-' }
@@ -219,7 +232,39 @@ function attemptLabel(row: UsageLog) {
 .status-badge { display: inline-flex; padding: 4px 8px; border-radius: 5px; color: #fff; font-weight: 700; }.status-badge.is-success { background: #18ae72; }.status-badge.is-warning { background: #d99a20; }.status-badge.is-error { background: #dc5252; }.status-badge.is-unknown { color: #73849c; background: #eef2f6; }.metric-cell, .numeric-cell { color: #183154; }.cache-rate { color: #138bd4 !important; text-decoration: underline dotted; }.cost-cell { color: #1e304e !important; font-weight: 700; }.cost-badge { display: inline-flex; padding: 3px 7px; border: 1px solid #d5dfec; border-radius: 6px; background: #fff; }.muted-cell { color: #8da0bb !important; }.multiplier-badge { display: inline-flex; padding: 3px 7px; border: 1px solid #9ee6c3; border-radius: 5px; color: #179257; background: #ecfff5; font-size: 11px; }.latency-good { color: #0e9a68 !important; }.latency-warn { color: #dd8a1a !important; }.latency-slow { color: #ec6c47 !important; }.table-empty { padding: 42px !important; color: #7890ad !important; text-align: center; }
 .request-log-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; color: #7085a0; font-size: 12px; }.page-size-control, .page-size-options, .pager { display: flex; align-items: center; gap: 6px; }.page-size-options { gap: 0; overflow: hidden; border: 1px solid #dce5f0; border-radius: 7px; }.page-size-control button, .pager button { border: 0; border-radius: 6px; padding: 5px 8px; color: #4d6687; background: transparent; cursor: pointer; }.page-size-options button { border-radius: 0; }.page-size-options button.active { color: #2563eb; background: #edf4ff; box-shadow: inset 0 0 0 1px #bcd0f8; }.page-size-slider { width: 82px; height: 16px; margin-left: 6px; accent-color: #2563eb; cursor: pointer; }.page-size-value { min-width: 20px; color: #243b5a; font-weight: 700; }.pager button.active { color: #fff; background: #2563eb; }.pager button:disabled { opacity: .35; cursor: default; }.pager button { border: 1px solid #dce5f0; background: #fff; }
 .pager-ellipsis { min-width: 18px; text-align: center; }
-@media (min-width: 701px) { .request-log-table-wrap { max-height: calc(100dvh - 320px); } }
+:global(.dark) .request-log-shell { color: #e2e8f0; }
+:global(.dark) .request-log-filter, :global(.dark) .request-log-card { border-color: #1e293b; background: rgba(15, 23, 42, 0.85); box-shadow: none; }
+:global(.dark) .filter-trigger { color: #e2e8f0; }
+:global(.dark) .filter-count { color: #93c5fd; background: rgba(37, 99, 235, 0.2); }
+:global(.dark) .filter-fields { border-top-color: #1e293b; }
+:global(.dark) .request-log-heading h2 { color: #f8fafc; }
+:global(.dark) .request-log-heading p { color: #94a3b8; }
+:global(.dark) .outline-action { border-color: #334155; color: #e2e8f0; background: rgba(15, 23, 42, 0.8); }
+:global(.dark) .outline-action.primary { border-color: rgba(59, 130, 246, 0.55); color: #93c5fd; }
+:global(.dark) .request-log-table-wrap { border-top-color: #1e293b; }
+:global(.dark) .request-log-table th { color: #94a3b8; background: #0f172a; border-bottom-color: #1e293b; }
+:global(.dark) .request-log-table td { color: #e2e8f0; border-bottom-color: #1e293b; }
+:global(.dark) .request-log-table tbody tr:hover { background: rgba(30, 41, 59, 0.55); }
+:global(.dark) .time-cell, :global(.dark) .request-id { color: #93c5fd !important; }
+:global(.dark) .channel-badge { color: #6ee7b7; background: rgba(16, 185, 129, 0.16); }
+:global(.dark) .subscription-badge { color: #c4b5fd; background: rgba(124, 58, 237, 0.22); }
+:global(.dark) .balance-badge { color: #93c5fd; background: rgba(37, 99, 235, 0.22); }
+:global(.dark) .effort-badge, :global(.dark) .method-badge, :global(.dark) .attempt-badge { color: #e2e8f0; background: #1e293b; border-color: #334155; }
+:global(.dark) .status-badge.is-unknown { color: #cbd5e1; background: #334155; }
+:global(.dark) .metric-cell, :global(.dark) .numeric-cell { color: #e2e8f0; }
+:global(.dark) .cache-rate { color: #38bdf8 !important; }
+:global(.dark) .cost-cell { color: #f8fafc !important; }
+:global(.dark) .cost-badge { border-color: #334155; background: #1e293b; color: #f8fafc; }
+:global(.dark) .muted-cell { color: #64748b !important; }
+:global(.dark) .multiplier-badge { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; background: rgba(16, 185, 129, 0.14); }
+:global(.dark) .table-empty { color: #94a3b8 !important; }
+:global(.dark) .request-log-footer { color: #94a3b8; }
+:global(.dark) .page-size-options { border-color: #334155; }
+:global(.dark) .page-size-control button, :global(.dark) .pager button { color: #cbd5e1; }
+:global(.dark) .pager button { border-color: #334155; background: #0f172a; }
+:global(.dark) .pager button.active { background: #2563eb; color: #fff; }
+:global(.dark) .page-size-options button.active { color: #93c5fd; background: rgba(37, 99, 235, 0.25); box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.45); }
+:global(.dark) .page-size-value { color: #f1f5f9; }
 @media (max-width: 700px) { .request-log-heading { padding: 15px; }.request-log-heading h2 { font-size: 17px; }.request-log-footer { align-items: flex-start; flex-direction: column; }.page-size-control { max-width: 100%; flex-wrap: wrap; }.page-size-slider { flex: 1 1 70px; }.pager { width: 100%; justify-content: flex-end; }.request-log-table { min-width: 1300px; } }
 @media (max-width: 420px) { .request-log-heading { align-items: flex-start; flex-direction: column; gap: 12px; }.request-log-heading p { line-height: 1.45; }.heading-actions { width: 100%; justify-content: flex-end; } }
 </style>

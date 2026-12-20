@@ -1,7 +1,17 @@
 <template>
   <AppLayout>
-    <div class="usage-replica-page app-page-scroll">
+    <div class="usage-replica-page app-page-scroll space-y-4">
+      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
+        <button type="button" class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
+          {{ t('usage.tabs.usage') }}
+        </button>
+        <button type="button" class="tab" :class="{ 'tab-active': activeTab === 'errors' }" @click="switchToErrors">
+          {{ t('usage.tabs.errors') }}
+        </button>
+      </div>
+
       <UserRequestLogsTable
+        v-show="activeTab === 'usage'"
         :data="usageLogs"
         :loading="loading"
         :total="pagination.total"
@@ -16,6 +26,11 @@
         @update:page="handlePageChange"
         @update:page-size="handlePageSizeChange"
       >
+        <template #actions>
+          <button type="button" class="btn btn-primary btn-sm" :disabled="exporting" @click="exportToCSV">
+            {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
+          </button>
+        </template>
         <template #filters>
           <div class="usage-replica-filters">
             <label class="usage-replica-filter-field">
@@ -75,6 +90,59 @@
           </div>
         </template>
       </UserRequestLogsTable>
+
+      <div v-if="activeTab === 'errors' && errorViewEnabled" class="space-y-4">
+        <div class="card p-5">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <div class="flex flex-1 flex-wrap items-end gap-4">
+              <div class="w-full sm:w-auto sm:min-w-[220px]">
+                <label class="input-label">{{ t('usage.errors.keyName') }}</label>
+                <Select v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[220px]">
+                <label class="input-label">{{ t('usage.errors.model') }}</label>
+                <Select
+                  v-model="errorFilter.model"
+                  :options="errorModelOptions"
+                  searchable
+                  creatable
+                  clearable
+                  :placeholder="t('usage.errors.modelPlaceholder')"
+                  @change="applyErrorFilters"
+                />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[200px]">
+                <label class="input-label">{{ t('usage.errors.category') }}</label>
+                <Select v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[180px]">
+                <label class="input-label">{{ t('usage.errors.status') }}</label>
+                <Select v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
+              </div>
+            </div>
+            <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+              <button type="button" class="btn btn-secondary" :disabled="errorLoading" @click="refreshData">
+                {{ t('common.refresh') }}
+              </button>
+              <button type="button" class="btn btn-secondary" @click="resetFilters">
+                {{ t('common.reset') }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <UserErrorRequestsTable
+          :rows="errorRows"
+          :total="errorTotal"
+          :loading="errorLoading"
+          :page="errorPage"
+          :page-size="errorPageSize"
+          :visible-column-keys="errVisibleColumnKeys"
+          @sort="onErrorSort"
+          @update:page="onErrorPage"
+          @update:pageSize="onErrorPageSize"
+          @ipGeoBatchFailed="handleIpGeoBatchFailed"
+        />
+      </div>
     </div>
 
     <div class="space-y-6 hidden">
@@ -150,33 +218,7 @@
 
       <div class="card p-6">
         <div class="flex flex-wrap items-end justify-between gap-4">
-          <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.keyName') }}</label>
-              <Select v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[220px]">
-              <label class="input-label">{{ t('usage.errors.model') }}</label>
-              <Select
-                v-model="errorFilter.model"
-                :options="errorModelOptions"
-                searchable
-                creatable
-                clearable
-                :placeholder="t('usage.errors.modelPlaceholder')"
-                @change="applyErrorFilters"
-              />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('usage.errors.category') }}</label>
-              <Select v-model="errorFilter.category" :options="errorCategoryOptions" @change="applyErrorFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.errors.status') }}</label>
-              <Select v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
-            </div>
-          </div>
-          <div v-else class="flex flex-1 flex-wrap items-end gap-4">
+          <div class="flex flex-1 flex-wrap items-end gap-4">
             <div class="w-full sm:w-auto sm:min-w-[220px]">
               <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
@@ -242,20 +284,8 @@
                 </button>
               </div>
             </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary">
-              {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
-            </button>
           </div>
         </div>
-      </div>
-
-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
-        <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
-          {{ t('usage.tabs.usage') }}
-        </button>
-        <button class="tab" :class="{ 'tab-active': activeTab === 'errors' }" @click="switchToErrors">
-          {{ t('usage.tabs.errors') }}
-        </button>
       </div>
 
       <template v-if="activeTab === 'usage'">
@@ -281,20 +311,6 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-
-      <UserErrorRequestsTable
-        v-else-if="errorViewEnabled"
-        :rows="errorRows"
-        :total="errorTotal"
-        :loading="errorLoading"
-        :page="errorPage"
-        :page-size="errorPageSize"
-        :visible-column-keys="errVisibleColumnKeys"
-        @sort="onErrorSort"
-        @update:page="onErrorPage"
-        @update:pageSize="onErrorPageSize"
-        @ipGeoBatchFailed="handleIpGeoBatchFailed"
-      />
     </div>
   </AppLayout>
 
@@ -302,11 +318,14 @@
 
 <style scoped>
 .usage-replica-page { min-height: 100%; color: #12213d; }
+:global(.dark) .usage-replica-page { color: #e2e8f0; }
 .usage-replica-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; padding-top: 16px; }
 .usage-replica-filter-field { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #536985; font-size: 12px; font-weight: 600; }
+:global(.dark) .usage-replica-filter-field { color: #94a3b8; }
 .usage-replica-filter-field :deep(.select-trigger) { width: 100%; min-width: 0; }
 .usage-replica-date-control { position: relative; display: flex; align-items: center; }
 .usage-replica-date-input { width: 100%; min-width: 0; height: 38px; border: 1px solid #d8e1ed; border-radius: 8px; padding: 0 11px; color: #263750; background: #fff; font: inherit; font-weight: 500; outline: none; }
+:global(.dark) .usage-replica-date-input { border-color: #334155; color: #e2e8f0; background: #0f172a; }
 .usage-replica-date-input:focus { border-color: #8eb2ff; box-shadow: 0 0 0 3px rgba(38, 100, 234, .1); }
 @media (max-width: 700px) { .usage-replica-filters { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 </style>

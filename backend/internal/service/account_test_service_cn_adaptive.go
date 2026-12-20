@@ -216,7 +216,9 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 	if err := s.processOpenAIStream(c, resp.Body); err != nil {
 		return err
 	}
-	s.sendEvent(c, TestEvent{Type: "status", Text: "已通过原生 /responses 验证"})
+	if c.GetBool(accountTestSuppressCompletionContextKey) {
+		s.sendEvent(c, TestEvent{Type: "status", Text: "已通过原生 /responses 验证"})
+	}
 	return nil
 }
 

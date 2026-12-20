@@ -25,18 +25,24 @@
           </button>
           <button type="button" class="btn btn-ghost" @click="selectedIds = []">{{ t('keys.bulkEdit.clearSelection') }}</button>
         </div>
-        <div class="hidden" aria-hidden="true">
-          <div class="flex items-center gap-3">
+        <div class="keys-filter-bar">
+          <div class="w-full sm:max-w-xs">
             <SearchInput v-model="filterSearch" :placeholder="t('keys.searchPlaceholder')" @search="onFilterChange" />
+          </div>
+          <div class="w-full sm:w-44">
             <Select :model-value="filterGroupId" :options="groupFilterOptions" @update:model-value="onGroupFilterChange" />
+          </div>
+          <div class="w-full sm:w-40">
             <Select :model-value="filterStatus" :options="statusFilterOptions" @update:model-value="onStatusFilterChange" />
+          </div>
+          <div
+            v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
+            class="sm:ml-auto"
+          >
             <EndpointPopover
-              v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
               :api-base-url="publicSettings?.api_base_url || ''"
               :custom-endpoints="publicSettings?.custom_endpoints || []"
             />
-            <span>{{ toggleableColumns.length }} {{ isColumnVisible('name') }}</span>
-            <button v-for="col in toggleableColumns" :key="col.key" @click="toggleColumn(col.key)">{{ col.label }}</button>
           </div>
         </div>
       </template>
@@ -48,7 +54,7 @@
             <p>创建、启停和配置 API 密钥。</p>
           </div>
           <div class="keys-toolbar-actions">
-            <div v-if="isLegacyTestMode" class="relative" ref="columnDropdownRef">
+            <div class="relative" ref="columnDropdownRef">
               <button
                 @click="showColumnDropdown = !showColumnDropdown"
                 class="keys-column-settings"
@@ -1418,13 +1424,16 @@ const { copyToClipboard: clipboardCopy } = useClipboard()
 const isLegacyTestMode = import.meta.env.MODE === 'test'
 
 const visualColumns = computed<Column[]>(() => [
-  { key: 'name', label: t('common.name'), sortable: false, class: 'keys-col-name' },
+  { key: 'name', label: t('common.name'), sortable: true, class: 'keys-col-name' },
+  { key: 'id', label: t('keys.id'), sortable: true },
   { key: 'group', label: '路由目标', sortable: true, class: 'keys-col-route' },
   { key: 'key', label: '密钥', sortable: false, class: 'keys-col-secret' },
-  { key: 'status', label: t('common.status'), sortable: false, class: 'keys-col-status' },
+  { key: 'status', label: t('common.status'), sortable: true, class: 'keys-col-status' },
   { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true },
-  { key: 'expires_at', label: t('keys.expiresAt'), sortable: false, class: 'keys-col-expires' },
-  { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: false, class: 'keys-col-last-used' },
+  { key: 'rate_limit', label: t('keys.rateLimitColumn'), sortable: false },
+  { key: 'expires_at', label: t('keys.expiresAt'), sortable: true, class: 'keys-col-expires' },
+  { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: true, class: 'keys-col-last-used' },
+  { key: 'last_used_ip', label: t('keys.lastUsedIP'), sortable: false },
   { key: 'usage', label: t('keys.usage'), sortable: false, class: 'keys-col-usage' },
   { key: 'actions', label: t('common.actions'), sortable: false, class: 'keys-col-actions' }
 ])
@@ -1449,7 +1458,7 @@ const allColumns = computed<Column[]>(() => isLegacyTestMode ? legacyColumns.val
 const ALWAYS_VISIBLE_COLUMNS = new Set(['name', 'actions'])
 const DEFAULT_HIDDEN_COLUMNS: string[] = isLegacyTestMode
   ? ['id', 'rate_limit', 'last_used_at', 'last_used_ip']
-  : []
+  : ['id', 'rate_limit', 'last_used_ip']
 const HIDDEN_COLUMNS_KEY = 'api-key-hidden-columns'
 const COLUMN_SETTINGS_VERSION_KEY = 'api-key-column-settings-version'
 const COLUMN_SETTINGS_VERSION = isLegacyTestMode ? 3 : 4
@@ -2577,7 +2586,22 @@ onUnmounted(() => {
   font-size: 0.8rem;
 }
 
-.keys-refresh-button {
+.keys-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.85rem;
+}
+
+.keys-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.keys-refresh-button,
+.keys-column-settings {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2588,7 +2612,8 @@ onUnmounted(() => {
   height: 2.1rem;
 }
 
-.keys-refresh-button:hover { background: #f5f8fc; color: #2864e8; }
+.keys-refresh-button:hover,
+.keys-column-settings:hover { background: #f5f8fc; color: #2864e8; }
 
 .keys-secret {
   color: #60708c;
@@ -2633,6 +2658,26 @@ onUnmounted(() => {
 .keys-action-warning { border-color: #ffd7a0; color: #d97706; }
 .keys-action-success { border-color: #b5e8ce; color: #168454; }
 .keys-action-danger { border-color: #ffc5c5; color: #df4545; }
+
+:global(.dark) .keys-page-heading { border-bottom-color: #1e293b; }
+:global(.dark) .keys-page-heading h2 { color: #f8fafc; }
+:global(.dark) .keys-page-heading p { color: #94a3b8; }
+:global(.dark) .keys-table-summary { border-bottom-color: #1e293b; }
+:global(.dark) .keys-table-summary h3 { color: #f1f5f9; }
+:global(.dark) .keys-table-summary p { color: #94a3b8; }
+:global(.dark) .keys-refresh-button,
+:global(.dark) .keys-column-settings { border-color: #334155; color: #cbd5e1; background: rgba(15, 23, 42, 0.7); }
+:global(.dark) .keys-refresh-button:hover,
+:global(.dark) .keys-column-settings:hover { border-color: #60a5fa; color: #93c5fd; background: rgba(30, 41, 59, 0.9); }
+:global(.dark) .keys-secret { color: #cbd5e1; }
+:global(.dark) .keys-usage-cell { color: #94a3b8; }
+:global(.dark) .keys-usage-cell strong { color: #f1f5f9; }
+:global(.dark) .keys-action-button { border-color: #334155; background: rgba(15, 23, 42, 0.75); color: #e2e8f0; }
+:global(.dark) .keys-action-button:hover { border-color: #60a5fa; color: #93c5fd; background: rgba(30, 41, 59, 0.95); }
+:global(.dark) .keys-action-primary { border-color: rgba(59, 130, 246, 0.5); color: #93c5fd; }
+:global(.dark) .keys-action-warning { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+:global(.dark) .keys-action-success { border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
+:global(.dark) .keys-action-danger { border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
 
 @media (max-width: 900px) {
   .keys-page-heading { align-items: stretch; flex-direction: column; }

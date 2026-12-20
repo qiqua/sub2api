@@ -88,6 +88,24 @@ func (h *OpenAIGatewayHandler) authorizeOpenAIWSTurnPrimary(ctx context.Context,
 			if err != nil || !route.Matched || route.UpstreamModel != pinnedModel || route.TargetPlatform != platform || route.Source != source {
 				return nil, openAIWSTurnAccessDenied(err)
 			}
+		} else if poolCandidates := service.CompositeCandidatePlatformsFromContext(ctx); len(poolCandidates) > 0 && h.compositeResolver != nil {
+			if public, ok := service.RequestedPublicModelFromContext(ctx); ok && public != "" && model != public {
+				return nil, newOpenAIWSUnsupportedModelSwitchError(model)
+			}
+			route, err := h.compositeResolver.Resolve(ctx, group.ID, model, service.CompositeRouteEndpointResponses)
+			if err != nil || !route.Matched {
+				return nil, openAIWSTurnAccessDenied(err)
+			}
+			wsCompatible := false
+			for _, candidate := range route.CandidatePlatforms {
+				if isResponsesWebSocketCompositePlatform(candidate) && slices.Contains(poolCandidates, candidate) {
+					wsCompatible = true
+					break
+				}
+			}
+			if !wsCompatible && (!isResponsesWebSocketCompositePlatform(route.TargetPlatform) || !slices.Contains(poolCandidates, route.TargetPlatform)) {
+				return nil, openAIWSTurnAccessDenied(nil)
+			}
 		}
 	}
 	if simple || !group.IsSubscriptionType() {

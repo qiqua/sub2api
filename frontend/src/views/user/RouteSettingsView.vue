@@ -175,7 +175,8 @@ async function saveRouting() {
   successMessage.value = ''
   try {
     const updated = summarize(await keysAPI.update(key.id, submitted))
-    keys.value[keys.value.indexOf(key)] = updated
+    const idx = keys.value.findIndex(item => item.id === key.id)
+    if (idx >= 0) keys.value[idx] = updated
     if (draft.value !== editor || !sameRoute(editor, submitted)) return
     if (sameRoute(updated, submitted)) successMessage.value = '路由已保存'
     else saveError.value = '保存结果与所选路由不一致，请检查后重试。'

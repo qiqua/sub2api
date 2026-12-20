@@ -95,7 +95,7 @@ func (h *ExcelAuthorizationHandler) updateSettings(c *gin.Context) {
 	if !excelDecode(c, &patch) {
 		return
 	}
-	if patch.Enabled == nil && patch.AutoDisable403 == nil && patch.RecoveryProbe == nil && patch.RecoveryGroupID == nil {
+	if patch.Enabled == nil && patch.AutoDisable403 == nil && patch.AutoMoveOn403 == nil && patch.RecoveryProbe == nil && patch.RecoveryGroupID == nil {
 		response.BadRequest(c, "No Excel settings were supplied")
 		return
 	}
