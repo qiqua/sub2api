@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖 handler.Handlers、JWT 鉴权、审计日志与面板限流器中间件
+ * [OUTPUT]: 对外提供 RegisterUserRoutes 登录用户接口与鹈鹕基准沙箱渲染路由注册能力
+ * [POS]: internal/server/routes 的用户面路由装配入口，与 admin.go 协同工作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -17,6 +24,10 @@ func RegisterUserRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
+	pelicanRender := adminhandler.NewPelicanShowcaseHandler("")
+	v1.GET("/pelican-showcase-render/:id", pelicanRender.RenderHTML)
+	v1.GET("/hookai-pelican-showcase-render/:id", pelicanRender.RenderHTML)
+
 	authenticated := v1.Group("")
 	authenticated.Use(gin.HandlerFunc(jwtAuth))
 	authenticated.Use(middleware.BackendModeUserGuard(settingService))
@@ -148,6 +159,13 @@ func RegisterUserRoutes(
 		{
 			monitors.GET("", h.ChannelMonitor.List)
 			monitors.GET("/:id/status", h.ChannelMonitor.GetStatus)
+		}
+
+		// 鹈鹕骑自行车视觉基准画廊（用户端自动脱敏）
+		for _, prefix := range []string{"/pelican-showcase", "/hookai-pelican-showcase"} {
+			pelican := authenticated.Group(prefix)
+			pelican.GET("", pelicanRender.ListForUser)
+			pelican.GET("/:id/html", pelicanRender.GetHTML)
 		}
 
 		// V2 passive views require feature on + mode=v2.

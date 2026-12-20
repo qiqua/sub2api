@@ -9,6 +9,7 @@ package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -836,6 +837,15 @@ func registerChannelMonitorRoutes(admin *gin.RouterGroup, h *handler.Handlers, s
 		monitors.DELETE("/:id", h.Admin.ChannelMonitor.Delete)
 		monitors.POST("/:id/run", h.Admin.ChannelMonitor.Run)
 		monitors.GET("/:id/history", h.Admin.ChannelMonitor.History)
+	}
+
+	pelicanHandler := adminhandler.NewPelicanShowcaseHandler("")
+	for _, prefix := range []string{"/pelican-showcase", "/hookai-pelican-showcase"} {
+		pelican := admin.Group(prefix)
+		pelican.GET("", pelicanHandler.List)
+		pelican.GET("/:id/html", pelicanHandler.GetHTML)
+		pelican.POST("/trigger", pelicanHandler.Trigger)
+		pelican.PUT("/settings", pelicanHandler.UpdateSettings)
 	}
 
 	templates := admin.Group("/channel-monitor-templates")
