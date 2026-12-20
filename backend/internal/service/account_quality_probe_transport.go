@@ -247,7 +247,10 @@ func (s *AccountTestService) qualityRequest(ctx context.Context, a *Account, mod
 		return nil, err
 	}
 	if path == qualityCN {
-		body = normalizeDeepSeekResponsesRequestBody(a, body)
+		body, err = normalizeDeepSeekResponsesRequestBody(a, body)
+		if err != nil {
+			return nil, err
+		}
 	}
 	req, err := qualityPOST(ctx, endpoint, body)
 	if err != nil {

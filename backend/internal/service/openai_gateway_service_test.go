@@ -2590,7 +2590,7 @@ func TestOpenAIStreamingPassthroughFirstOutputTimeoutKeepsAttemptHeadersPrivate(
 	require.True(t, failoverErr.SafeToFailoverAfterWrite)
 	require.True(t, c.Writer.Written())
 	require.Contains(t, rec.Body.String(), ": keepalive\n\n")
-	require.Equal(t, "rid-slow-attempt", rec.Header().Get("X-Request-Id"))
+	require.Empty(t, rec.Header().Get("X-Request-Id"))
 }
 
 func TestOpenAIStreamingPassthroughFirstOutputPartialFrameTimesOut(t *testing.T) {
@@ -2600,6 +2600,7 @@ func TestOpenAIStreamingPassthroughFirstOutputPartialFrameTimesOut(t *testing.T)
 		OpenAIFirstOutputFailoverEnabled:              true,
 		OpenAIFirstOutputInitialAttemptTimeoutSeconds: 10,
 		OpenAIFirstOutputTimeoutSeconds:               3,
+		StreamKeepaliveInterval:                       1,
 	}}
 	svc := &OpenAIGatewayService{cfg: cfg}
 	pr, pw := io.Pipe()

@@ -296,6 +296,7 @@ export const useAppStore = defineStore('app', () => {
     }
     cachedPublicSettings.value = config
     siteName.value = config.site_name || '小明 API'
+    siteLogo.value = config.site_logo || ''
     siteVersion.value = config.version || ''
     contactInfo.value = config.contact_info || ''
     apiBaseUrl.value = config.api_base_url || ''

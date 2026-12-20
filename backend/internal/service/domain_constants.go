@@ -7,10 +7,8 @@ import (
 )
 
 const defaultSiteName = "小明 API"
-[sub2api/backend/internal/service/balance_notify_service.go#6C77]
 
 // Status constants
-
 const (
 	StatusActive   = domain.StatusActive
 	StatusDisabled = domain.StatusDisabled
@@ -23,7 +21,6 @@ const (
 // Role constants
 const (
 	RoleAdmin = domain.RoleAdmin
-    defaultSiteName = defaultSiteName,
 	RoleUser  = domain.RoleUser
 )
 

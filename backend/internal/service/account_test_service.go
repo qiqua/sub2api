@@ -417,7 +417,7 @@ func (s *AccountTestService) testLoadedAccountConnection(c *gin.Context, account
 			return s.testCNProviderAdaptiveConnection(c, account, modelID, prompt)
 		case APIProtocolResponses:
 			if run != nil {
-				return s.testModelRoutedResponsesConnection(c, account, account.GetMappedModel(modelID))
+				return s.testNativeResponsesConnection(c, account, modelID)
 			}
 			return s.testOpenAIAccountConnection(c, account, modelID, prompt, normalizeAccountTestMode(mode))
 		case APIProtocolChatCompletions:
@@ -488,7 +488,7 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 	case APIProtocolAnthropic:
 		return s.testCNProviderAnthropicConnection(c, account, requestedModel)
 	case APIProtocolResponses:
-		return s.testNativeResponsesConnection(c, account, testModelID)
+		return s.testNativeResponsesConnection(c, account, requestedModel)
 	default:
 		return s.testCNProviderChatCompletionsConnection(c, account, requestedModel, prompt)
 	}

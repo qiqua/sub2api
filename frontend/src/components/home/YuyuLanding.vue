@@ -167,8 +167,8 @@ const faqs = [
 ]
 
 const codeSnippets = computed(() => ({
-  js: `import [OI] from 'openai'\n\nconst client = new [OI]({\n  apiKey: process.env.API_KEY,\n  baseURL: '${displayedBaseUrl.value}',\n})\n\nconst completion = await client.chat.completions.create({\n  model: 'YOUR_MODEL_NAME',\n  messages: [{ role: 'user', content: 'Hello' }],\n})`,
-  py: `from openai import [OI]\n\nclient = [OI](\n    api_key=os.environ['API_KEY'],\n    base_url='${displayedBaseUrl.value}',\n)\n\ncompletion = client.chat.completions.create(\n    model='YOUR_MODEL_NAME',\n    messages=[{'role': 'user', 'content': 'Hello'}],\n)`,
+  js: `import OpenAI from 'openai'\n\nconst client = new OpenAI({\n  apiKey: process.env.API_KEY,\n  baseURL: '${displayedBaseUrl.value}',\n})\n\nconst completion = await client.chat.completions.create({\n  model: 'YOUR_MODEL_NAME',\n  messages: [{ role: 'user', content: 'Hello' }],\n})`,
+  py: `import os\nfrom openai import OpenAI\n\nclient = OpenAI(\n    api_key=os.environ['API_KEY'],\n    base_url='${displayedBaseUrl.value}',\n)\n\ncompletion = client.chat.completions.create(\n    model='YOUR_MODEL_NAME',\n    messages=[{'role': 'user', 'content': 'Hello'}],\n)`,
 }))
 const activeCode = computed(() => codeSnippets.value[codeLanguage.value])
 

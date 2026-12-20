@@ -2954,7 +2954,7 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 			healthTripped = s.rateLimitService.ObserveOpenAIAPIKeyHealthFailure(context.Background(), account, err)
 		}
 	}
-	if !success && !shouldCountOpenAIAccountScheduleFailure(err) {
+	if !success && err != nil && !shouldCountOpenAIAccountScheduleFailure(err) {
 		return healthTripped
 	}
 	if success {

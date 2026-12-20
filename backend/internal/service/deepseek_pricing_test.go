@@ -266,7 +266,7 @@ func TestCalculateCostUnified_DeepseekGroupPricingNotScaledByPeak(t *testing.T) 
 func TestLegacyCalculateCostAndEstimateApplyDeepseekPeakMultiplier(t *testing.T) {
 	bs := newTestBillingService()
 	tokens := UsageTokens{InputTokens: 1_000_000}
-	base := deepseekFlashOffPeakInputPrice
+	base := float64(tokens.InputTokens) * deepseekFlashOffPeakInputPrice
 	want := base * deepseekPeakMultiplierAt(time.Now())
 	cost, err := bs.CalculateCost("deepseek-v4-flash", tokens, 1)
 	require.NoError(t, err)
@@ -274,7 +274,7 @@ func TestLegacyCalculateCostAndEstimateApplyDeepseekPeakMultiplier(t *testing.T)
 	estimate, err := bs.GetEstimatedCost("deepseek-v4-flash", tokens.InputTokens, 0)
 	require.NoError(t, err)
 	require.InDelta(t, want, estimate, 1e-10)
-	custom := bs.applyDeepSeekPeakPricing("deepseek-v4-flash", &ModelPricing{InputPricePerToken: 5e-6, priceOverrides: tokenPriceOverrides{input: true}}, time.Date(2026, 11, 23, 2, 0, 0, 0, time.UTC))
+	custom := applyDeepSeekPeakPricing("deepseek-v4-flash", &ModelPricing{InputPricePerToken: 5e-6, priceOverrides: tokenPriceOverrides{input: true}}, time.Date(2026, 11, 23, 2, 0, 0, 0, time.UTC))
 	require.InDelta(t, 5e-6, custom.InputPricePerToken, 1e-15)
 }
 

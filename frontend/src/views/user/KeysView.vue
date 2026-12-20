@@ -396,7 +396,15 @@
                 <Icon :name="revealedKeyId === row.id ? 'eyeOff' : 'eye'" size="sm" />
                 <span>{{ revealedKeyId === row.id ? '隐藏密钥' : '查看密钥' }}</span>
               </button>
-              <button v-if="!publicSettings?.hide_ccs_import_button" class="hidden" @click="importToCcswitch(row)">导入</button>
+              <button
+                v-if="!publicSettings?.hide_ccs_import_button"
+                @click="importToCcswitch(row)"
+                class="keys-action-button keys-action-primary"
+                :title="t('keys.importToCcSwitch')"
+              >
+                <Icon name="upload" size="sm" />
+                <span>{{ t('keys.importToCcSwitch') }}</span>
+              </button>
               <button
                 @click="confirmDelete(row)"
                 class="keys-action-button keys-action-danger"

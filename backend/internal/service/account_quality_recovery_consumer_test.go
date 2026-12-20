@@ -18,8 +18,8 @@ import (
 type qualityRecoveryPlans struct {
 	ScheduledTestPlanRepository
 	AccountQualityStore
-	plan     *ScheduledTestPlan
-	finishCtx context.Context
+	plan         *ScheduledTestPlan
+	finishCtxErr error
 }
 
 func (r *qualityRecoveryPlans) GetByID(_ context.Context, id int64) (*ScheduledTestPlan, error) {
@@ -32,7 +32,7 @@ func (r *qualityRecoveryPlans) ClaimQuality(_ context.Context, p *ScheduledTestP
 	return &AccountQualityRun{ID: 1, AccountID: p.AccountID, PlanID: p.ID, RequestedModel: p.ModelID, QuizVersion: p.Quality.QuizVersion, Source: source}, nil
 }
 func (r *qualityRecoveryPlans) FinishQuality(ctx context.Context, run *AccountQualityRun, round AccountQualityRound) error {
-	r.finishCtx = ctx
+	r.finishCtxErr = ctx.Err()
 	run.AccountQualityRound = round
 	return nil
 }
@@ -53,7 +53,7 @@ func TestAccountQualityCancellationFinishesUnknownWithIndependentContext(t *test
 	run, err := scheduled.RunQualityNow(ctx, 72)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", run.Verdict)
-	require.NotEqual(t, context.Canceled, plans.finishCtx.Err())
+	require.NoError(t, plans.finishCtxErr)
 }
 
 func TestAccountQualityRecoveryConsumer(t *testing.T) {

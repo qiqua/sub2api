@@ -3404,7 +3404,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 必须尽早注册，确保任何 early return 都能释放已获取的并发槽位。
 	defer releaseTurnSlots()
 
-	userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, subject, apiKey.ID)
+	trackInitialKeyID := apiKey.ID
+	if keyAdmission.lease != nil {
+		trackInitialKeyID = 0
+	}
+	userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, subject, trackInitialKeyID)
 	if err != nil {
 		reqLog.Warn("openai.websocket_user_slot_acquire_failed", zap.Error(err))
 		closeOpenAIClientWS(wsConn, coderws.StatusInternalError, "failed to acquire user concurrency slot")
@@ -3419,7 +3423,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		if currentUserRelease != nil {
 			return true
 		}
-		userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, subject, apiKey.ID)
+		reacquireKeyID := apiKey.ID
+		if keyAdmission.lease != nil {
+			reacquireKeyID = 0
+		}
+		userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(ctx, subject, reacquireKeyID)
 		if err != nil {
 			reqLog.Warn("openai.websocket_user_slot_reacquire_failed", zap.Error(err))
 			closeOpenAIClientWS(wsConn, coderws.StatusInternalError, "failed to acquire user concurrency slot")
@@ -3603,7 +3611,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			requiredTransport,
 			requiredCapability,
 			attemptCompact && keyAdmission.hard.Load(),
-			previousResponseCanMove,
+			schedulePreviousResponseCanMove,
 			!imageIntent,
 			requestPlatform,
 		)
@@ -3987,7 +3995,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// 防御式清理：避免异常路径下旧槽位覆盖导致泄漏。
 				releaseTurnSlots()
 				// 非首轮 turn 需要重新抢占并发槽位，避免长连接空闲占槽。
-				userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(workCtx, subject, apiKey.ID)
+				trackKeyID := apiKey.ID
+				if keyAdmission.lease != nil {
+					trackKeyID = 0
+				}
+				userReleaseFunc, userAcquired, err := h.acquireOpenAIWSUserSlot(workCtx, subject, trackKeyID)
 				if err != nil {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusInternalError, "failed to acquire user concurrency slot", err)
 				}
@@ -4158,7 +4170,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var cancelPending context.CancelFunc
 			workCtx, cancelPending = context.WithCancel(wsAttemptCtx)
 			attemptHooks.CancelPendingAdmission = cancelPending
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(workCtx, c, wsConn, account, token, wsFirstMessage, attemptHooks)
+			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, attemptHooks)
 			cancelPending()
 			disposeHooks()
 			workCtx = wsAttemptCtx

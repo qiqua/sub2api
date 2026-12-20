@@ -121,14 +121,14 @@ func (t *openAIWSHandshakeTransport) RoundTrip(req *http.Request) (*http.Respons
 	if err != nil || resp == nil || resp.Body == nil || !contextRejectionStatusEligible(resp.StatusCode) {
 		return resp, err
 	}
-body, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
-_ = resp.Body.Close()
-resp.Body = io.NopCloser(bytes.NewReader(body))
-if len(body) > upstreamContextEvidenceLimit {
-	body = body[:upstreamContextEvidenceLimit]
-}
-t.body = body
-return resp, nil
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, upstreamContextEvidenceLimit+1))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	if len(body) > upstreamContextEvidenceLimit {
+		body = body[:upstreamContextEvidenceLimit]
+	}
+	t.body = body
+	return resp, nil
 }
 
 type openAIWSProxyClientEntry struct {

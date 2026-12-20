@@ -149,7 +149,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			return nil, ErrNoAvailableAccounts
 		}
 		ctx = WithCompositeRouteDecision(ctx, decision)
-		requestedModel = decision.UpstreamModel
+		if decision.UpstreamModel != "" {
+			requestedModel = decision.UpstreamModel
+		}
 	}
 	defer func() {
 		if selection != nil && s.qualityGuard.route(ctx, selection.Account, qualityRouteGroup(ctx), schedulerQualityModel(ctx, selection.Account, requestedModel)) != nil {

@@ -29,10 +29,14 @@ type AsyncImageHandler struct {
 	execute        func(platform string, c *gin.Context)
 }
 
-func NewAsyncImageHandler(tasks *service.ImageTaskService, openAI *OpenAIGatewayHandler, subscriptions *service.SubscriptionService) *AsyncImageHandler {
+func NewAsyncImageHandler(tasks *service.ImageTaskService, openAI *OpenAIGatewayHandler, subscriptions ...*service.SubscriptionService) *AsyncImageHandler {
+	var subscriptionService *service.SubscriptionService
+	if len(subscriptions) > 0 {
+		subscriptionService = subscriptions[0]
+	}
 	h := &AsyncImageHandler{tasks: tasks, openAI: openAI}
 	if openAI != nil && openAI.apiKeyService != nil && openAI.cfg != nil {
-		h.reauthenticate = middleware2.NewAPIKeyReentryAuth(openAI.apiKeyService, subscriptions, openAI.cfg)
+		h.reauthenticate = middleware2.NewAPIKeyReentryAuth(openAI.apiKeyService, subscriptionService, openAI.cfg)
 	}
 	h.execute = h.executeWithGateway
 	return h
