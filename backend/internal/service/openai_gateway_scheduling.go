@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、ConcurrencyService、SchedulerSnapshot 与智商分层排序工具
+ * [OUTPUT]: 对外提供粘性会话哈希绑定、负载感知选号、并发槽位抢占与回退等待调度能力
+ * [POS]: internal/service 的 OpenAI 常规负载感知调度路径，与 openai_account_scheduler.go 协同工作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 本文件由 openai_gateway_service.go 纯移动拆分而来：粘性会话哈希、账号选择与
@@ -1497,8 +1503,8 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 
 		sort.SliceStable(available, func(i, j int) bool {
 			a, b := available[i], available[j]
-			if a.account.Priority != b.account.Priority {
-				return a.account.Priority < b.account.Priority
+			if cmp := compareOpenAIIQScheduleOrder(a.account, b.account); cmp != 0 {
+				return cmp < 0
 			}
 			if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
 				return a.loadInfo.LoadRate < b.loadInfo.LoadRate
@@ -1514,7 +1520,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				return a.account.LastUsedAt.Before(*b.account.LastUsedAt)
 			}
 		})
-		shuffleWithinSortGroups(available)
+		shuffleWithinOpenAISortGroups(available)
 		if rateOrder.enabled {
 			sort.SliceStable(available, func(i, j int) bool {
 				return rateOrder.compare(available[i].account, available[j].account) < 0
@@ -1573,7 +1579,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
 	if err != nil {
 		ordered := append([]*Account(nil), candidates...)
-		sortAccountsByPriorityAndLastUsed(ordered, false)
+		sortOpenAIAccountsByPriorityIQAndLastUsed(ordered)
 		if rateOrder.enabled {
 			sort.SliceStable(ordered, func(i, j int) bool {
 				return rateOrder.compare(ordered[i], ordered[j]) < 0
@@ -1626,7 +1632,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	}
 
 	// ============ Layer 3: Fallback wait ============
-	sortAccountsByPriorityAndLastUsed(candidates, false)
+	sortOpenAIAccountsByPriorityIQAndLastUsed(candidates)
 	if rateOrder.enabled {
 		sort.SliceStable(candidates, func(i, j int) bool {
 			return rateOrder.compare(candidates[i], candidates[j]) < 0

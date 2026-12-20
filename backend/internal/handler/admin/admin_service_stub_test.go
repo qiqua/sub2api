@@ -27,6 +27,8 @@ type stubAdminService struct {
 	createdGroups                       []*service.CreateGroupInput
 	updatedGroups                       []*service.UpdateGroupInput
 	deletedGroupIDs                     []int64
+	deletedAccountIDs                   []int64
+	iqSummary                           *service.AccountIQSummary
 	guardedDeletedGroupIDs              []int64
 	deleteGroupIfEmptyErr               error
 	advancedGroupOperationCalls         int
@@ -551,7 +553,17 @@ func (s *stubAdminService) UpdateAccountExtra(ctx context.Context, id int64, upd
 }
 
 func (s *stubAdminService) DeleteAccount(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	s.deletedAccountIDs = append(s.deletedAccountIDs, id)
+	s.mu.Unlock()
 	return nil
+}
+
+func (s *stubAdminService) GetAccountIQSummary(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode, usageWindow, planType string) (*service.AccountIQSummary, error) {
+	if s.iqSummary != nil {
+		return s.iqSummary, nil
+	}
+	return &service.AccountIQSummary{}, nil
 }
 
 func (s *stubAdminService) RefreshAccountCredentials(ctx context.Context, id int64) (*service.Account, error) {

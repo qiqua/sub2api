@@ -361,8 +361,8 @@ func TestBuildPaymentSubjectAppliesAffixToSubscriptionPlanDefaultName(t *testing
 	plan := &dbent.SubscriptionPlan{Name: "Team Monthly"}
 
 	got := svc.buildPaymentSubject(plan, 0, cfg, nil)
-\tif got != "PRE 小明 API 订阅 Team Monthly SUF" {
-\t\tt.Fatalf("buildPaymentSubject() = %q, want %q", got, "PRE 小明 API 订阅 Team Monthly SUF")
+	if got != "PRE 小明 API 订阅 Team Monthly SUF" {
+		t.Fatalf("buildPaymentSubject() = %q, want %q", got, "PRE 小明 API 订阅 Team Monthly SUF")
 	}
 }
 

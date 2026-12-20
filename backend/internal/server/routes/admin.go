@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 handler.Handlers、鉴权/审计/二次验证/合规中间件及 SettingService
+ * [OUTPUT]: 对外提供 RegisterAdminRoutes 管理后台全量路由树注册能力
+ * [POS]: internal/server/routes 的管理面路由总装配入口，被 server.SetupRouter 调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 // Package routes provides HTTP route registration and handlers.
 package routes
 
@@ -434,6 +440,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/batch-delete", h.Admin.Account.BatchDelete)
 		accounts.POST("/batch-clear-error", h.Admin.Account.BatchClearError)
 		accounts.POST("/batch-refresh", h.Admin.Account.BatchRefresh)
+		accounts.POST("/delete-error", h.Admin.Account.DeleteErrorAccounts)
+		accounts.GET("/iq-summary", h.Admin.Account.GetIQSummary)
 		accounts.POST("/health-check-jobs", h.Admin.Account.CreateHealthCheckJob)
 		accounts.GET("/health-check-jobs/:job_id", h.Admin.Account.GetHealthCheckJob)
 		accounts.GET("/health-check-jobs/:job_id/results", h.Admin.Account.ListHealthCheckJobResults)
