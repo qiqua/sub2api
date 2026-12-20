@@ -12,5 +12,7 @@ user/ChannelStatusV3View.vue: 承载用户端渠道监控 V3 实时与历史时�
 admin/AccountsView.vue: 管理上游账号池、代理绑定、配额状态与后台健康巡检入口
 admin/ChannelMonitorView.vue: 切换站点渠道监控模式并托管 V2/V3 监控配置面板
 admin/OAuth429ReviewView.vue: 配置 OpenAI OAuth 429 自动复测阈值、模型收窄与移出分组策略并展示证据链
+admin/UsageView.vue: 展示管理端全局请求日志、推理强度映射列、错误日志排查、报表导出与历史数据清理
+auth/MCPOAuthAuthorizeView.vue: 渲染 MCP OAuth 客户端授权确认页、权限范围选择器与管理员二次验证流程
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

@@ -56,13 +56,19 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: depends on i18n from @/i18n, useAppStore from @/stores, sanitizeUrl from @/utils/url, and LocaleSwitcher
+ * [OUTPUT]: renders the public authentication shell with brand header, card slot, and footer
+ * [POS]: shared layout wrapper for login/register/reset/callback views under components/layout
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { computed, onMounted } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { i18n } from '@/i18n'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 
-const { locale } = useI18n()
+const locale = i18n.global.locale
 const appStore = useAppStore()
 const isZh = computed(() => String(locale.value || 'zh').toLowerCase().startsWith('zh'))
 const homeLabel = computed(() => (isZh.value ? '首页' : 'Home'))

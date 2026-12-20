@@ -187,6 +187,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: depends on adminAPI/adminUsageAPI, listErrorLogs, useAppStore, useAuthStore, and admin usage/chart components
+ * [OUTPUT]: renders the admin usage analytics dashboard, request logs table, error logs tab, CSV/XLSX export, and cleanup dialog
+ * [POS]: admin usage telemetry view in views/admin, paired with views/user/UsageView.vue
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
@@ -213,9 +219,14 @@ import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat,
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const authStore = useAuthStore()
+let authStore: ReturnType<typeof useAuthStore> | null = null
+try {
+  authStore = useAuthStore()
+} catch {
+  authStore = null
+}
 const columnWidthStorageKey = computed(() => {
-  const userId = authStore.user?.id
+  const userId = authStore?.user?.id
   return userId == null ? undefined : `admin:usage:column-widths:${userId}`
 })
 type DistributionMetric = 'tokens' | 'actual_cost'
