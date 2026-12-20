@@ -185,6 +185,16 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'modelPlaza.title'
     }
   },
+  {
+    path: '/public/transit',
+    name: 'PublicTransit',
+    component: () => import('@/views/public/PublicTransitView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Public Transit',
+      titleKey: 'publicTransit.title'
+    }
+  },
 
   // ==================== User Routes ====================
   {
@@ -586,6 +596,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/public-transit',
+    name: 'AdminPublicTransit',
+    component: () => import('@/views/admin/PublicTransitPreviewView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Public Transit Preview',
+      titleKey: 'publicTransit.title',
+      descriptionKey: 'publicTransit.subtitle'
+    }
+  },
+  {
     path: '/monitor',
     name: 'ChannelStatus',
     component: () => import('@/views/user/ChannelStatusView.vue'),
@@ -859,7 +881,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',
@@ -937,6 +959,20 @@ router.beforeEach(async (to, _from, next) => {
       // Admin users go to admin dashboard, regular users go to user dashboard
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return
+    }
+    // Public Transit: 访客与普通用户受 public_transit_page_enabled 开关控制；管理员允许直接访问预览调试
+    if (to.path === '/public/transit' && !authStore.isAdmin) {
+      if (!appStore.publicSettingsLoaded) {
+        try {
+          await appStore.fetchPublicSettings()
+        } catch (error) {
+          console.warn('Failed to load public transit settings in route guard', error)
+        }
+      }
+      if (appStore.cachedPublicSettings?.public_transit_page_enabled !== true) {
+        next(authStore.isAuthenticated ? '/dashboard' : '/home')
+        return
+      }
     }
     // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
     if (to.path === '/model-plaza') {

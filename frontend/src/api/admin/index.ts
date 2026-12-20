@@ -31,6 +31,7 @@ import channelsAPI from './channels'
 import priceCatalogAPI from './priceCatalog'
 import channelMonitorAPI from './channelMonitor'
 import channelMonitorTemplateAPI from './channelMonitorTemplate'
+import pelicanShowcaseAPI from './pelicanShowcase'
 import adminPaymentAPI from './payment'
 import affiliatesAPI from './affiliates'
 import riskControlAPI from './riskControl'
@@ -70,6 +71,7 @@ export const adminAPI = {
   priceCatalog: priceCatalogAPI,
   channelMonitor: channelMonitorAPI,
   channelMonitorTemplate: channelMonitorTemplateAPI,
+  pelicanShowcase: pelicanShowcaseAPI,
   payment: adminPaymentAPI,
   affiliates: affiliatesAPI,
   riskControl: riskControlAPI,
@@ -107,6 +109,7 @@ export {
   priceCatalogAPI,
   channelMonitorAPI,
   channelMonitorTemplateAPI,
+  pelicanShowcaseAPI,
   adminPaymentAPI,
   affiliatesAPI,
   riskControlAPI,

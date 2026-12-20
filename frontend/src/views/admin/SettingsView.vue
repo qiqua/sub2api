@@ -7487,6 +7487,49 @@
         </div>
 
         <div class="card">
+          <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <div>
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t('admin.settings.features.publicTransit.title') }}
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.features.publicTransit.description') }}
+              </p>
+            </div>
+            <router-link to="/admin/public-transit" class="shrink-0 text-sm font-medium text-primary-600 hover:underline dark:text-primary-400">
+              {{ t('admin.settings.features.publicTransit.previewLink') }}
+            </router-link>
+          </div>
+          <div class="space-y-5 p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.publicTransit.apiEnabled') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.publicTransit.apiEnabledHint') }}
+                </p>
+              </div>
+              <Toggle v-model="form.public_transit_enabled" />
+            </div>
+            <div
+              class="flex items-center justify-between border-t border-gray-100 pt-5 dark:border-dark-700"
+              :class="{ 'opacity-60': !form.public_transit_enabled }"
+            >
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.publicTransit.pageEnabled') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.publicTransit.pageEnabledHint') }}
+                </p>
+              </div>
+              <Toggle v-model="form.public_transit_page_enabled" :disabled="!form.public_transit_enabled" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('admin.settings.features.siteBillingMode.title') }}
@@ -10196,6 +10239,8 @@ const form = reactive<SettingsForm>({
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
   model_plaza_description: '',
+  public_transit_enabled: false,
+  public_transit_page_enabled: false,
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
   // Affiliate (邀请返利) feature switch
@@ -11940,6 +11985,8 @@ async function saveSettings() {
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
       model_plaza_description: form.model_plaza_description,
+      public_transit_enabled: form.public_transit_enabled,
+      public_transit_page_enabled: form.public_transit_enabled && form.public_transit_page_enabled,
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,

@@ -20,6 +20,8 @@
         @card-click="openDetail"
       />
 
+      <PelicanShowcaseCard class="mt-6" />
+
       <MonitorDetailDialog
         :show="showDetail"
         :monitor-id="detailTarget?.id ?? null"
@@ -47,6 +49,7 @@ import MonitorHero, {
   type OverallStatus,
 } from '@/components/user/monitor/MonitorHero.vue'
 import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import MonitorDetailDialog from '@/components/user/MonitorDetailDialog.vue'
 import { DEFAULT_INTERVAL_SECONDS, STATUS_OPERATIONAL } from '@/constants/channelMonitor'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
