@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 time 标准库与 internal/service 公告模型定义
+ * [OUTPUT]: 对外提供 Announcement 与 UserAnnouncement JSON 传输结构体及转换函数
+ * [POS]: internal/handler/dto 的公告传输映射层，隔离内部领域模型与 HTTP 载荷
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package dto
 
 import (
@@ -7,11 +13,12 @@ import (
 )
 
 type Announcement struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	Content    string `json:"content"`
-	Status     string `json:"status"`
-	NotifyMode string `json:"notify_mode"`
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	Content      string `json:"content"`
+	Status       string `json:"status"`
+	NotifyMode   string `json:"notify_mode"`
+	ShowInHeader bool   `json:"show_in_header"`
 
 	Targeting service.AnnouncementTargeting `json:"targeting"`
 
@@ -26,10 +33,11 @@ type Announcement struct {
 }
 
 type UserAnnouncement struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	Content    string `json:"content"`
-	NotifyMode string `json:"notify_mode"`
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	Content      string `json:"content"`
+	NotifyMode   string `json:"notify_mode"`
+	ShowInHeader bool   `json:"show_in_header"`
 
 	StartsAt *time.Time `json:"starts_at,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
@@ -48,9 +56,10 @@ func AnnouncementFromService(a *service.Announcement) *Announcement {
 		ID:         a.ID,
 		Title:      a.Title,
 		Content:    a.Content,
-		Status:     a.Status,
-		NotifyMode: a.NotifyMode,
-		Targeting:  a.Targeting,
+		Status:       a.Status,
+		NotifyMode:   a.NotifyMode,
+		ShowInHeader: a.ShowInHeader,
+		Targeting:    a.Targeting,
 		StartsAt:   a.StartsAt,
 		EndsAt:     a.EndsAt,
 		CreatedBy:  a.CreatedBy,
@@ -67,9 +76,10 @@ func UserAnnouncementFromService(a *service.UserAnnouncement) *UserAnnouncement 
 	return &UserAnnouncement{
 		ID:         a.Announcement.ID,
 		Title:      a.Announcement.Title,
-		Content:    a.Announcement.Content,
-		NotifyMode: a.Announcement.NotifyMode,
-		StartsAt:   a.Announcement.StartsAt,
+		Content:      a.Announcement.Content,
+		NotifyMode:   a.Announcement.NotifyMode,
+		ShowInHeader: a.Announcement.ShowInHeader,
+		StartsAt:     a.Announcement.StartsAt,
 		EndsAt:     a.Announcement.EndsAt,
 		ReadAt:     a.ReadAt,
 		CreatedAt:  a.Announcement.CreatedAt,

@@ -79,3 +79,25 @@ func TestAnnouncementServiceUpdateRejectsEqualStartEndTimes(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrAnnouncementInvalidSchedule)
 }
+
+func TestAnnouncementServicePersistsShowInHeaderFlag(t *testing.T) {
+	repo := &announcementRepoStub{}
+	svc := NewAnnouncementService(repo, nil, nil, nil)
+
+	created, err := svc.Create(context.Background(), &CreateAnnouncementInput{
+		Title:        "系统维护通知",
+		Content:      "今晚 02:00 例行升级",
+		Status:       AnnouncementStatusActive,
+		NotifyMode:   AnnouncementNotifyModeSilent,
+		ShowInHeader: true,
+	})
+	require.NoError(t, err)
+	require.True(t, created.ShowInHeader)
+
+	disable := false
+	updated, err := svc.Update(context.Background(), created.ID, &UpdateAnnouncementInput{
+		ShowInHeader: &disable,
+	})
+	require.NoError(t, err)
+	require.False(t, updated.ShowInHeader)
+}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Ent Announcement 客户端与 pagination 分页参数工具
+ * [OUTPUT]: 对外提供 NewAnnouncementRepository 公告 CRUD 与生效期列表查询实现
+ * [POS]: internal/repository 的公告持久化实现层，同步持久化 show_in_header 顶栏轮播标记
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package repository
 
 import (
@@ -28,6 +34,7 @@ func (r *announcementRepository) Create(ctx context.Context, a *service.Announce
 		SetContent(a.Content).
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
+		SetShowInHeader(a.ShowInHeader).
 		SetTargeting(a.Targeting)
 
 	if a.StartsAt != nil {
@@ -69,6 +76,7 @@ func (r *announcementRepository) Update(ctx context.Context, a *service.Announce
 		SetContent(a.Content).
 		SetStatus(a.Status).
 		SetNotifyMode(a.NotifyMode).
+		SetShowInHeader(a.ShowInHeader).
 		SetTargeting(a.Targeting)
 
 	if a.StartsAt != nil {
@@ -231,9 +239,10 @@ func announcementEntityToService(m *dbent.Announcement) *service.Announcement {
 		ID:         m.ID,
 		Title:      m.Title,
 		Content:    m.Content,
-		Status:     m.Status,
-		NotifyMode: m.NotifyMode,
-		Targeting:  m.Targeting,
+		Status:       m.Status,
+		NotifyMode:   m.NotifyMode,
+		ShowInHeader: m.ShowInHeader,
+		Targeting:    m.Targeting,
 		StartsAt:   m.StartsAt,
 		EndsAt:     m.EndsAt,
 		CreatedBy:  m.CreatedBy,
