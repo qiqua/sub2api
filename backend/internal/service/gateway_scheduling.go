@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 GatewayService、AccountRepository、ConcurrencyService、SessionLimitCache 与混合池解析上下文
+ * [OUTPUT]: 对外提供 SelectAccount、SelectAccountForModel、SelectAccountWithLoadAwareness 等跨平台选号核心方法
+ * [POS]: internal/service 的通用与 Anthropic/混合池账号调度引擎，承载粘性会话、优先级与负载感知排序
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 本文件由 gateway_service.go 纯移动拆分而来：账号选择与负载感知调度、窗口费用
@@ -140,17 +146,6 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	ctx = s.withGatewayProfitControlGate(ctx, groupID)
 	ctx = withQualityRouteGroup(ctx, groupID)
 	publicModel := requestedModel
-	if group != nil && group.Platform == PlatformComposite {
-		decision, matched, err := s.resolveCompositeRouteDecision(ctx, group, requestedModel, CompositeRouteEndpointAny)
-		if err != nil {
-			return nil, err
-		}
-		if !matched {
-			return nil, ErrNoAvailableAccounts
-		}
-		ctx = WithCompositeRouteDecision(ctx, decision)
-		requestedModel = decision.UpstreamModel
-	}
 	defer func() {
 		if selection != nil && s.qualityGuard.route(ctx, selection.Account, qualityRouteGroup(ctx), schedulerQualityModel(ctx, selection.Account, requestedModel)) != nil {
 			if selection.ReleaseFunc != nil {
@@ -164,10 +159,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	if err != nil {
 		return nil, err
 	}
-	if derefGroupID(groupID) != origGroupID {
-		if upstreamModel, ok := ResolvedUpstreamModelFromContext(ctx); ok && upstreamModel != "" {
-			requestedModel = upstreamModel
-		}
+	if upstreamModel, ok := ResolvedUpstreamModelFromContext(ctx); ok && upstreamModel != "" {
+		requestedModel = upstreamModel
 	}
 
 	// Claude Code 限制可能已将 groupID 解析为 fallback group，

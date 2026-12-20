@@ -18,7 +18,7 @@ import (
 type qualityRecoveryPlans struct {
 	ScheduledTestPlanRepository
 	AccountQualityStore
-	plan     *ScheduledTestPlan
+	plan      *ScheduledTestPlan
 	finishCtx context.Context
 }
 

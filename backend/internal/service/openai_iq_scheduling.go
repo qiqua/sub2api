@@ -9,7 +9,6 @@ package service
 import (
 	"context"
 	mathrand "math/rand"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -375,31 +374,4 @@ func (s *OpenAIGatewayService) nextOpenAIFallbackGroupID(ctx context.Context, cu
 		return 0, false
 	}
 	return nextID, true
-}
-
-// openAIAccountMatchesGroupOrFallback 判断账号是否直接归属当前分组或其可达的活跃 FallbackGroupID 链路。
-func (s *OpenAIGatewayService) openAIAccountMatchesGroupOrFallback(ctx context.Context, account *Account, groupID int64) bool {
-	if account == nil || groupID <= 0 {
-		return false
-	}
-	if slices.Contains(account.GroupIDs, groupID) {
-		return true
-	}
-	if s == nil {
-		return false
-	}
-	visited := map[int64]struct{}{groupID: {}}
-	currentID := groupID
-	for hop := 0; hop < openAIFallbackGroupMaxHops; hop++ {
-		nextID, ok := s.nextOpenAIFallbackGroupID(ctx, currentID, visited)
-		if !ok {
-			break
-		}
-		if slices.Contains(account.GroupIDs, nextID) {
-			return true
-		}
-		visited[nextID] = struct{}{}
-		currentID = nextID
-	}
-	return false
 }

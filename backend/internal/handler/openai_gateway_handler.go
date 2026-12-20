@@ -4164,7 +4164,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var cancelPending context.CancelFunc
 			workCtx, cancelPending = context.WithCancel(wsAttemptCtx)
 			attemptHooks.CancelPendingAdmission = cancelPending
-			err := h.gatewayService.ProxyResponsesWebSocketFromClient(workCtx, c, wsConn, account, token, wsFirstMessage, attemptHooks)
+			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, attemptHooks)
 			cancelPending()
 			disposeHooks()
 			workCtx = wsAttemptCtx
@@ -5038,8 +5038,8 @@ var openAIWSUserSlotWait = 60 * time.Second
 // acquired is false without an error when the wait timed out, the wait queue
 // is full or the connection context ended; callers close the connection with
 // StatusTryAgainLater as before.
-func (h *OpenAIGatewayHandler) acquireOpenAIWSUserSlot(ctx context.Context, subject middleware2.AuthSubject, apiKeyID int64) (func(), bool, error) {
-	releaseFunc, err := h.concurrencyHelper.AcquireUserSlotForAPIKeyWithWait(ctx, subject.UserID, subject.Concurrency, apiKeyID, openAIWSUserSlotWait)
+func (h *OpenAIGatewayHandler) acquireOpenAIWSUserSlot(ctx context.Context, subject middleware2.AuthSubject, _ int64) (func(), bool, error) {
+	releaseFunc, err := h.concurrencyHelper.AcquireUserSlotForAPIKeyWithWait(ctx, subject.UserID, subject.Concurrency, 0, openAIWSUserSlotWait)
 	if err == nil {
 		return releaseFunc, true, nil
 	}

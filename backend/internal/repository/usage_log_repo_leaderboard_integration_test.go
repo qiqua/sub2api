@@ -51,11 +51,11 @@ func TestUsageLogLeaderboard(t *testing.T) {
 		want      usagestats.LeaderboardResponse
 	}{
 		{usagestats.LeaderboardBalanceUsers, 1, usagestats.LeaderboardResponse{
-			Items: []usagestats.LeaderboardItem{{ActualCost: 20, Requests: 1, Tokens: 2147483656}},
+			Items:           []usagestats.LeaderboardItem{{ActualCost: 20, Requests: 1, Tokens: 2147483656}},
 			TotalActualCost: 24, TotalRequests: 3, TotalTokens: 2147483677, TotalItems: 2, MyRank: &second,
 		}},
 		{usagestats.LeaderboardSubscriptionUsers, 1, usagestats.LeaderboardResponse{
-			Items: []usagestats.LeaderboardItem{{ActualCost: 10, Requests: 1, Tokens: 12}},
+			Items:           []usagestats.LeaderboardItem{{ActualCost: 10, Requests: 1, Tokens: 12}},
 			TotalActualCost: 19, TotalRequests: 2, TotalTokens: 25, TotalItems: 2, MyRank: &first,
 		}},
 		{usagestats.LeaderboardModels, 10, usagestats.LeaderboardResponse{

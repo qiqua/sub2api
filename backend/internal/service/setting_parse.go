@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 SettingRepository、config.Config 与 domain_constants 系统设置键字典
+ * [OUTPUT]: 对外提供全量系统设置结构化反序列化、默认值填充与参数合法性解析方法
+ * [POS]: internal/service 的系统设置解析层，为 setting_public.go 与管理端配置接口提供强类型数据视图
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -447,8 +453,8 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		AliyunCaptchaRegion:                    normalizeAliyunCaptchaRegion(settings[SettingKeyAliyunCaptchaRegion]),
 		APIKeyACLTrustForwardedIP:              apiKeyACLTrustForwardedIP,
 		ForwardedClientIPHeaders:               forwardedClientIPHeaders,
-        SiteName:                               s.getStringOrDefault(settings, SettingKeySiteName, defaultSiteName),
-        SiteLogo:                               settings[SettingKeySiteLogo],
+		SiteName:                               s.getStringOrDefault(settings, SettingKeySiteName, defaultSiteName),
+		SiteLogo:                               settings[SettingKeySiteLogo],
 		SiteSubtitle:                           s.getStringOrDefault(settings, SettingKeySiteSubtitle, "统一模型接入与用量工作台"),
 		APIBaseURL:                             settings[SettingKeyAPIBaseURL],
 		ContactInfo:                            settings[SettingKeyContactInfo],

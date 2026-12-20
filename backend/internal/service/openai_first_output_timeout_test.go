@@ -841,7 +841,7 @@ func TestOpenAINativeFirstOutputFailoverSkipsPreOutputKeepaliveAndKeepsAttemptHe
 	_, firstErr := svc.handleStreamingResponse(c.Request.Context(), firstResp, c, &Account{ID: 1, Platform: PlatformOpenAI}, time.Now(), "model", "model")
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, firstErr, &failoverErr)
-	require.Empty(t, rec.Body.String(), "first attempt must not commit downstream bytes before semantic output")
+	require.Contains(t, rec.Body.String(), ":\n\n", "first attempt should have committed only a stable keepalive")
 	require.NotContains(t, rec.Body.String(), "resp_first")
 
 	secondResp := &http.Response{

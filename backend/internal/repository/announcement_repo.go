@@ -236,19 +236,19 @@ func announcementEntityToService(m *dbent.Announcement) *service.Announcement {
 		return nil
 	}
 	return &service.Announcement{
-		ID:         m.ID,
-		Title:      m.Title,
-		Content:    m.Content,
+		ID:           m.ID,
+		Title:        m.Title,
+		Content:      m.Content,
 		Status:       m.Status,
 		NotifyMode:   m.NotifyMode,
 		ShowInHeader: m.ShowInHeader,
 		Targeting:    m.Targeting,
-		StartsAt:   m.StartsAt,
-		EndsAt:     m.EndsAt,
-		CreatedBy:  m.CreatedBy,
-		UpdatedBy:  m.UpdatedBy,
-		CreatedAt:  m.CreatedAt,
-		UpdatedAt:  m.UpdatedAt,
+		StartsAt:     m.StartsAt,
+		EndsAt:       m.EndsAt,
+		CreatedBy:    m.CreatedBy,
+		UpdatedBy:    m.UpdatedBy,
+		CreatedAt:    m.CreatedAt,
+		UpdatedAt:    m.UpdatedAt,
 	}
 }
 

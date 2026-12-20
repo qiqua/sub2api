@@ -3,13 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/stretchr/testify/require"
 	"io"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	"github.com/stretchr/testify/require"
 )
 
 type bpsPoolTestStore struct {
@@ -171,7 +171,7 @@ func TestBPSExitBodyReadReportsNetworkFailure(t *testing.T) {
 type errorReadCloser struct{ err error }
 
 func (r errorReadCloser) Read([]byte) (int, error) { return 0, r.err }
-func (r errorReadCloser) Close() error              { return nil }
+func (r errorReadCloser) Close() error             { return nil }
 
 func TestBPSExitReleaseOnEOFAndCloseAfterAttachments(t *testing.T) {
 	for _, finish := range []string{"eof", "close", "cancel"} {

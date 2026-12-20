@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayHandler、OpenAIGatewayService、ConcurrencyHelper 与 API Key / 用户鉴权上下文
+ * [OUTPUT]: 对外提供 GrokImages、GrokVideoGeneration 等 xAI 图像/视频生成与编辑 HTTP 处理器
+ * [POS]: internal/handler 的 xAI 多媒体网关入口，复用 OpenAI 账号调度结果上报与故障切换闭环
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package handler
 
 import (
@@ -473,6 +479,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 						continue
 					}
 				}
+				h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, nil), false, nil, failoverErr)
 				h.gatewayService.RecordOpenAIAccountSwitch()
 				failedAccountIDs[account.ID] = struct{}{}
 				lastFailoverErr = failoverErr
@@ -493,7 +500,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				)
 				continue
 			}
-			h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, nil), false, nil)
+			h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, nil), false, nil, err)
 			if !service.IsResponseCommitted(c) && c.Writer.Size() == writerSizeBeforeForward {
 				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Upstream request failed")
 			}

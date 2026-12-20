@@ -55,8 +55,8 @@ func (r *adminComplianceRepoStub) Delete(ctx context.Context, key string) error 
 }
 
 func TestAdminComplianceAckPhraseUsesCurrentBrand(t *testing.T) {
-    require.Contains(t, expectedAdminCompliancePhrase("zh-CN"), "小明 API")
-    require.Contains(t, expectedAdminCompliancePhrase("en-US"), "小明 API")
+	require.Contains(t, expectedAdminCompliancePhrase("zh-CN"), "小明 API")
+	require.Contains(t, expectedAdminCompliancePhrase("en-US"), "小明 API")
 }
 
 func TestAdminComplianceStatusRequiresAckWhenMissing(t *testing.T) {

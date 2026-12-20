@@ -2600,10 +2600,11 @@ func TestOpenAIStreamingPassthroughFirstOutputPartialFrameTimesOut(t *testing.T)
 		OpenAIFirstOutputFailoverEnabled:              true,
 		OpenAIFirstOutputInitialAttemptTimeoutSeconds: 10,
 		OpenAIFirstOutputTimeoutSeconds:               3,
+		StreamKeepaliveInterval:                       1,
 	}}
 	svc := &OpenAIGatewayService{cfg: cfg}
 	pr, pw := io.Pipe()
-	defer pw.Close()
+	defer func() { _ = pw.Close() }()
 	go func() { _, _ = pw.Write([]byte("event: response.created\n")) }()
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -2627,7 +2628,9 @@ func TestOpenAIStreamingPassthroughDoesNotFailoverAfterStructuralOutput(t *testi
 		OpenAIFirstOutputTimeoutSeconds:               5,
 	}}
 	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeVisible, expiresAt: time.Now().Add(time.Minute).UnixNano()})
-	t.Cleanup(func() { gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeSemantic, expiresAt: time.Now().Add(time.Minute).UnixNano()}) })
+	t.Cleanup(func() {
+		gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeSemantic, expiresAt: time.Now().Add(time.Minute).UnixNano()})
+	})
 	svc := &OpenAIGatewayService{cfg: cfg}
 	payload := strings.Join([]string{
 		`data: {"type":"response.refusal.done","refusal":"policy refusal"}`,

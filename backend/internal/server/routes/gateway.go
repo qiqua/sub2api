@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Gin Engine、handler.Handlers、APIKeyAuthMiddleware、CompositeRouteResolver 与网关服务配置
+ * [OUTPUT]: 对外提供 RegisterGatewayRoutes，挂载 Claude、OpenAI、Gemini、xAI 等多协议数据面路由
+ * [POS]: internal/server/routes 的网关数据面路由中枢，衔接鉴权中间件、混合池解析与各协议控制器
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package routes
 
 import (
@@ -909,28 +915,4 @@ func compositeRouteResolutionRequired(path string) bool {
 	return strings.Contains(path, "/messages") ||
 		strings.Contains(path, "/responses") ||
 		strings.Contains(path, "/chat/completions")
-}
-
-func compositeRouteEndpointForPath(path string) string {
-	switch {
-	case strings.Contains(path, "/messages/count_tokens"):
-		return service.CompositeRouteEndpointCountTokens
-	case strings.Contains(path, "/messages"):
-		return service.CompositeRouteEndpointMessages
-	case strings.Contains(path, "/responses"),
-		strings.Contains(path, "/alpha/search"),
-		strings.Contains(path, "/realtime/calls"),
-		strings.HasSuffix(strings.TrimRight(path, "/"), "/live"):
-		return service.CompositeRouteEndpointResponses
-	case strings.Contains(path, "/chat/completions"):
-		return service.CompositeRouteEndpointChatCompletions
-	case strings.Contains(path, "/embeddings"):
-		return service.CompositeRouteEndpointEmbeddings
-	case strings.Contains(path, "/images/"):
-		return service.CompositeRouteEndpointImages
-	case strings.Contains(path, "/v1beta/"):
-		return service.CompositeRouteEndpointGemini
-	default:
-		return service.CompositeRouteEndpointAny
-	}
 }

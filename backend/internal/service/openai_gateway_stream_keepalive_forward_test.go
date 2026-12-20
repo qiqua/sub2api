@@ -216,7 +216,6 @@ func TestOpenAINativeStreamKeepaliveDoesNotResetFirstOutputTimeout(t *testing.T)
 	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c))
 }
 
-
 func TestOpenAINativeStreamKeepsAliveAfterPreambleBeforeVisibleOutput(t *testing.T) {
 	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeVisible, expiresAt: time.Now().Add(time.Minute).UnixNano()})
 	t.Cleanup(func() {

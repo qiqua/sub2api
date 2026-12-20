@@ -94,7 +94,6 @@ func TestOAuth429EpisodeSamplingAndConfirmedHistory(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-
 func TestOAuth429FinishRunUsesDatabaseClock(t *testing.T) {
 	f := newOAuth429EpisodeFixture(t)
 	ctx := context.Background()

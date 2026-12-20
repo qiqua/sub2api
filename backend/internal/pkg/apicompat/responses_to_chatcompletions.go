@@ -103,7 +103,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	if contentText != "" {
 		raw, _ := json.Marshal(contentText)
 		msg.Content = raw
-	} else if refusalText == "" {
+	} else if refusalText == "" && len(toolCalls) > 0 {
 		msg.Content = json.RawMessage("null")
 	}
 	if reasoningText != "" {

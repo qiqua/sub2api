@@ -53,19 +53,19 @@ func AnnouncementFromService(a *service.Announcement) *Announcement {
 		return nil
 	}
 	return &Announcement{
-		ID:         a.ID,
-		Title:      a.Title,
-		Content:    a.Content,
+		ID:           a.ID,
+		Title:        a.Title,
+		Content:      a.Content,
 		Status:       a.Status,
 		NotifyMode:   a.NotifyMode,
 		ShowInHeader: a.ShowInHeader,
 		Targeting:    a.Targeting,
-		StartsAt:   a.StartsAt,
-		EndsAt:     a.EndsAt,
-		CreatedBy:  a.CreatedBy,
-		UpdatedBy:  a.UpdatedBy,
-		CreatedAt:  a.CreatedAt,
-		UpdatedAt:  a.UpdatedAt,
+		StartsAt:     a.StartsAt,
+		EndsAt:       a.EndsAt,
+		CreatedBy:    a.CreatedBy,
+		UpdatedBy:    a.UpdatedBy,
+		CreatedAt:    a.CreatedAt,
+		UpdatedAt:    a.UpdatedAt,
 	}
 }
 
@@ -74,15 +74,15 @@ func UserAnnouncementFromService(a *service.UserAnnouncement) *UserAnnouncement 
 		return nil
 	}
 	return &UserAnnouncement{
-		ID:         a.Announcement.ID,
-		Title:      a.Announcement.Title,
+		ID:           a.Announcement.ID,
+		Title:        a.Announcement.Title,
 		Content:      a.Announcement.Content,
 		NotifyMode:   a.Announcement.NotifyMode,
 		ShowInHeader: a.Announcement.ShowInHeader,
 		StartsAt:     a.Announcement.StartsAt,
-		EndsAt:     a.Announcement.EndsAt,
-		ReadAt:     a.ReadAt,
-		CreatedAt:  a.Announcement.CreatedAt,
-		UpdatedAt:  a.Announcement.UpdatedAt,
+		EndsAt:       a.Announcement.EndsAt,
+		ReadAt:       a.ReadAt,
+		CreatedAt:    a.Announcement.CreatedAt,
+		UpdatedAt:    a.Announcement.UpdatedAt,
 	}
 }

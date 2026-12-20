@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 SettingRepository、SettingCache 与 domain_constants 系统设置键定义
+ * [OUTPUT]: 对外提供站点名称、注册验证、充值渠道、功能开关与安全策略等设置读写方法
+ * [POS]: internal/service 的系统设置特性查询与更新实现，与 setting_public.go 共同组成设置服务
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -293,7 +299,7 @@ func parseAuditLogRetentionDays(value string) int {
 func (s *SettingService) GetSiteName(ctx context.Context) string {
 	value, err := s.settingRepo.GetValue(ctx, SettingKeySiteName)
 	if err != nil || value == "" {
-        return defaultSiteName
+		return defaultSiteName
 	}
 	return value
 }

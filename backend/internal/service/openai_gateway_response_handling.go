@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、apicompat、responseheaders 与上游 HTTP/SSE 响应流
+ * [OUTPUT]: 对外提供 OpenAI 流式与非流式响应转发、首包前保活抑制、客户端工具还原与 Token/图片用量提取
+ * [POS]: internal/service 的 OpenAI 响应处理核心模块，衔接 openai_gateway_service.go 与 openai_gateway_passthrough.go
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
