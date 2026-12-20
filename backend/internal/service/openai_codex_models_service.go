@@ -159,6 +159,7 @@ func (s *OpenAIGatewayService) BuildGroupConfiguredCodexModelsManifest(
 		nil,
 		group.ModelAllowlist.Models,
 		group.ModelAllowlistEnabled(),
+		s.channelService.modelListingFilter(ctx, group.ID),
 		false,
 	)
 	if err != nil {
@@ -205,6 +206,7 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 		configuredModels,
 		group.ModelAllowlist.Models,
 		group.ModelAllowlistEnabled(),
+		s.channelService.modelListingFilter(ctx, group.ID),
 		group.CodexModelsManifestConfig.KeepHiddenAutoModes,
 	)
 	if err != nil {
@@ -235,7 +237,7 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 
 // RestrictRoutedCodexModelsManifest applies the primary group's permissions to the selected group's final manifest.
 func RestrictRoutedCodexModelsManifest(manifest *OpenAIModelsResponse, primary *Group, ifNoneMatch string) error {
-	body, _, err := mergeConfiguredCodexModelsManifest(manifest.Body, nil, primary.ModelAllowlist.Models, primary.ModelAllowlistEnabled(), primary.CodexModelsManifestConfig.KeepHiddenAutoModes)
+	body, _, err := mergeConfiguredCodexModelsManifest(manifest.Body, nil, primary.ModelAllowlist.Models, primary.ModelAllowlistEnabled(), nil, primary.CodexModelsManifestConfig.KeepHiddenAutoModes)
 	if err != nil {
 		return err
 	}
@@ -1232,7 +1234,8 @@ func groupCodexModelSupportsImageInput(
 		}
 	}
 	switch platform {
-	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformOllamaCloud:
+	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformOllamaCloud,
+		PlatformAnthropic:
 	default:
 		return false
 	}
@@ -1390,6 +1393,33 @@ func accountDeclaresImageInputModel(account *Account, upstreamModel string) bool
 	return false
 }
 
+// isClaudeCodexImageInputFallbackModel reports whether a mapped upstream model
+// name is an actual Claude model, rather than merely being routed through a
+// provider-qualified Anthropic-compatible endpoint. Account declarations and
+// synced metadata are checked before this fallback.
+func isClaudeCodexImageInputFallbackModel(modelID string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(modelID))
+	for {
+		previous := normalized
+		for _, prefix := range []string{"models/", "anthropic/", "claude/", "anthropic."} {
+			if strings.HasPrefix(normalized, prefix) {
+				normalized = normalized[len(prefix):]
+				break
+			}
+		}
+		for _, prefix := range bedrockCrossRegionPrefixes {
+			if strings.HasPrefix(normalized, prefix) {
+				normalized = normalized[len(prefix):]
+				break
+			}
+		}
+		if normalized == previous {
+			break
+		}
+	}
+	return strings.HasPrefix(normalized, "claude-")
+}
+
 func accountCodexModelSupportsImageInput(account *Account, upstreamModel string) bool {
 	if account == nil {
 		return false
@@ -1440,6 +1470,21 @@ func accountCodexModelSupportsImageInput(account *Account, upstreamModel string)
 		}
 		canonical := xai.ResolveGrokTextResponsesModelID(upstreamModel)
 		return isGrokCodexImageInputModel(canonical)
+	case PlatformAnthropic:
+		// Anthropic platform accounts serve Claude models and, through
+		// Anthropic-compatible hosts, third-party models. Explicit account
+		// declarations and synced upstream metadata stay authoritative; the
+		// model name is only a fallback, because Claude 3 and later accept
+		// image input while a non-Claude name must keep the text-only default.
+		if accountDeclaresImageInputModel(account, upstreamModel) {
+			return true
+		}
+		if metadata, ok := account.GetUpstreamModelMetadata(upstreamModel); ok {
+			if modalities := normalizeCodexInputModalities(metadata.InputModalities); len(modalities) > 0 {
+				return stringSliceContains(modalities, "image")
+			}
+		}
+		return isClaudeCodexImageInputFallbackModel(upstreamModel)
 	default:
 		return false
 	}
@@ -1495,6 +1540,7 @@ func mergeConfiguredCodexModelsManifest(
 	configuredModels []string,
 	selectedModels []string,
 	filterBySelection bool,
+	channelFilter ChannelModelFilter,
 	keepHiddenAutoModes bool,
 ) ([]byte, bool, error) {
 	var envelope map[string]json.RawMessage
@@ -1515,6 +1561,9 @@ func mergeConfiguredCodexModelsManifest(
 	}
 	// 白名单条目匹配统一走 GroupModelAllowlist.Allows（通配条目按前缀展开）。
 	allowlist := GroupModelAllowlist{Enabled: filterBySelection, Models: selectedModels}
+	allowed := func(id string) bool {
+		return (!filterBySelection || allowlist.Allows(id)) && (channelFilter == nil || channelFilter(id))
+	}
 	seen := make(map[string]struct{}, len(upstreamModels)+len(configuredModels))
 	merged := make([]json.RawMessage, 0, len(upstreamModels)+len(configuredModels))
 	changed := false
@@ -1523,7 +1572,7 @@ func mergeConfiguredCodexModelsManifest(
 			Slug string `json:"slug"`
 		}
 		if err := json.Unmarshal(rawModel, &descriptor); err != nil || strings.TrimSpace(descriptor.Slug) == "" {
-			if filterBySelection {
+			if filterBySelection || channelFilter != nil {
 				changed = true
 				continue
 			}
@@ -1535,7 +1584,7 @@ func mergeConfiguredCodexModelsManifest(
 			changed = true
 			continue
 		}
-		if filterBySelection && !allowlist.Allows(descriptor.Slug) {
+		if !allowed(descriptor.Slug) {
 			changed = true
 			continue
 		}
@@ -1569,7 +1618,7 @@ func mergeConfiguredCodexModelsManifest(
 		if isCodexDedicatedMediaModel(modelID) {
 			continue
 		}
-		if filterBySelection && !allowlist.Allows(modelID) {
+		if !allowed(modelID) {
 			continue
 		}
 		if strings.HasPrefix(modelID, codexAutoModelPrefix) {
