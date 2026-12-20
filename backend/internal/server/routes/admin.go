@@ -812,6 +812,13 @@ func registerPluginRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAut
 }
 
 func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	catalog := admin.Group("/price-catalog")
+	catalog.GET("", h.Admin.Channel.PriceCatalog)
+	catalog.PUT("/source", h.Admin.Channel.ConfigurePriceCatalog)
+	catalog.PUT("/model", h.Admin.Channel.EditPriceCatalog)
+	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
+	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
+
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)
