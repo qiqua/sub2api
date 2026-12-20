@@ -183,6 +183,18 @@
                 </Teleport>
               </div>
             </template>
+            <template #afterCreate>
+              <button
+                type="button"
+                class="btn btn-danger inline-flex items-center gap-1.5 whitespace-nowrap"
+                :disabled="deletingErrorAccounts"
+                :title="t('admin.accounts.deleteErrorAccounts')"
+                @click="openDeleteErrorAccountsDialog"
+              >
+                <Icon name="trash" size="sm" />
+                <span class="hidden md:inline">{{ t('admin.accounts.deleteErrorAccounts') }}</span>
+              </button>
+            </template>
           </AccountTableActions>
         </div>
         <div v-show="expanded" :id="filterPanelId" ref="panelRef" class="mt-3">
@@ -194,6 +206,47 @@
             @update:searchQuery="debouncedReload"
             @change="debouncedReload"
           />
+        </div>
+        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2 dark:border-dark-700/60 dark:bg-dark-800/40">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.accounts.iqFilter.label') }}</span>
+            <button
+              v-for="pill in iqFilterPills"
+              :key="pill.value || 'all'"
+              type="button"
+              :class="[
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                params.iq_status === pill.value
+                  ? pill.activeClass
+                  : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'
+              ]"
+              @click="selectIQStatusFilter(pill.value)"
+            >
+              <span v-if="pill.dotClass" :class="['h-1.5 w-1.5 rounded-full', pill.dotClass]" />
+              <span>{{ pill.label }}</span>
+              <span class="rounded-full bg-black/5 px-1.5 py-0.5 text-[11px] tabular-nums dark:bg-white/10">{{ pill.count }}</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="params.iq_status && pagination.total > 0"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-primary-700 disabled:opacity-50"
+              :disabled="selectingAllResults"
+              @click="handleSelectAllResults"
+            >
+              <span>{{ selectingAllResults ? t('admin.accounts.iqFilter.selectingAll') : t('admin.accounts.iqFilter.selectAllFiltered', { count: pagination.total }) }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
+              :disabled="iqSummaryLoading"
+              :title="t('admin.accounts.iqFilter.refreshSummaryTitle')"
+              @click="loadIQSummary"
+            >
+              <span>{{ iqSummaryLoading ? t('admin.accounts.iqFilter.refreshingSummary') : t('admin.accounts.iqFilter.refreshSummary') }}</span>
+            </button>
+          </div>
         </div>
         <div
           v-if="hasPendingListSync"
@@ -331,6 +384,17 @@
               >
                 <span :class="['h-1.5 w-1.5 rounded-full', getOpenAICompactMeta(row)?.dotClass]" />
                 <span>{{ getOpenAICompactMeta(row)?.label }}</span>
+              </div>
+              <div
+                v-if="getHookAIIQMeta(row)"
+                :class="[
+                  'inline-flex items-center gap-1.5 pl-0.5 text-[11px] font-medium leading-4',
+                  getHookAIIQMeta(row)?.className
+                ]"
+                :title="getHookAIIQTitle(row)"
+              >
+                <span :class="['h-1.5 w-1.5 rounded-full', getHookAIIQMeta(row)?.dotClass]" />
+                <span>{{ getHookAIIQMeta(row)?.label }}</span>
               </div>
             </div>
           </template>
@@ -540,6 +604,7 @@
       @changed="handleHealthCheckChanged"
     />
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
+    <ConfirmDialog :show="showDeleteErrorAccountsDialog" :title="t('admin.accounts.deleteErrorAccountsTitle')" :message="t('admin.accounts.deleteErrorAccountsConfirm')" :confirm-text="t('admin.accounts.deleteErrorAccounts')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDeleteErrorAccounts" @cancel="showDeleteErrorAccountsDialog = false" />
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
     <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
       <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -554,6 +619,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 adminAPI.accounts、DataTable、AccountTableFilters 与各类账号运维弹窗组件
+ * [OUTPUT]: 渲染管理端账号工作台（多维筛选、测智分布统计胶囊、批量调度与一键异常清理）
+ * [POS]: views/admin 的账号全生命周期管理主视图，承载 /admin/accounts 路由
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, useId, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -641,10 +712,13 @@ type AccountBulkEditTarget =
       filters: {
         platform?: string
         type?: string
+        plan_type?: string
         status?: string
         group?: string
         search?: string
         privacy_mode?: string
+        usage_window?: string
+        iq_status?: string
         sort_by?: string
         sort_order?: AccountSortOrder
       }
@@ -679,6 +753,8 @@ const showBulkEdit = ref(false)
 const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
 const showTempUnsched = ref(false)
 const showDeleteDialog = ref(false)
+const showDeleteErrorAccountsDialog = ref(false)
+const deletingErrorAccounts = ref(false)
 const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
 const showTest = ref(false)
@@ -802,6 +878,8 @@ const ACCOUNT_SORTABLE_KEYS = new Set([
   'priority',
   'rate_multiplier',
   'upstream_billing_rate',
+  'codex_5h_used_percent',
+  'codex_7d_used_percent',
   'last_used_at',
   'created_at',
   'expires_at'
@@ -1215,7 +1293,10 @@ const {
   initialParams: {
     ...loadInitialAccountFilterValues(),
     type: '',
+    plan_type: '',
     privacy_mode: '',
+    usage_window: '',
+    iq_status: '',
     group: '',
     search: '',
     lite: '1',
@@ -1225,11 +1306,88 @@ const {
   }
 })
 
-const accountFilterKeys = ['search', 'platform', 'type', 'status', 'privacy_mode', 'group'] as const
+const accountFilterKeys = ['search', 'platform', 'type', 'plan_type', 'status', 'privacy_mode', 'usage_window', 'iq_status', 'group'] as const
 const activeFilterCount = computed(() => accountFilterKeys.filter(key => {
   const value = params[key]
   return typeof value === 'string' && value.trim().length > 0
 }).length)
+
+// ============================================================================
+// 测智状态汇总统计与胶囊快速筛选
+// ============================================================================
+
+const iqSummary = ref({ total: 0, normal: 0, degraded: 0, error: 0, unchecked: 0 })
+const iqSummaryLoading = ref(false)
+
+const iqFilterPills = computed(() => [
+  {
+    value: '',
+    label: t('admin.accounts.iqFilter.all'),
+    count: iqSummary.value.total,
+    dotClass: '',
+    activeClass: 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-200'
+  },
+  {
+    value: 'normal',
+    label: t('admin.accounts.iqFilter.normal'),
+    count: iqSummary.value.normal,
+    dotClass: 'bg-emerald-500',
+    activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-400 dark:bg-emerald-900/30 dark:text-emerald-200'
+  },
+  {
+    value: 'degraded',
+    label: t('admin.accounts.iqFilter.degraded'),
+    count: iqSummary.value.degraded,
+    dotClass: 'bg-rose-500',
+    activeClass: 'border-rose-500 bg-rose-50 text-rose-700 dark:border-rose-400 dark:bg-rose-900/30 dark:text-rose-200'
+  },
+  {
+    value: 'error',
+    label: t('admin.accounts.iqFilter.error'),
+    count: iqSummary.value.error,
+    dotClass: 'bg-amber-500',
+    activeClass: 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-200'
+  },
+  {
+    value: 'unchecked',
+    label: t('admin.accounts.iqFilter.unchecked'),
+    count: iqSummary.value.unchecked,
+    dotClass: 'bg-gray-400',
+    activeClass: 'border-gray-500 bg-gray-100 text-gray-800 dark:border-gray-400 dark:bg-dark-700 dark:text-gray-100'
+  }
+])
+
+const loadIQSummary = async () => {
+  if (iqSummaryLoading.value) return
+  iqSummaryLoading.value = true
+  try {
+    const raw = toRaw(params) as Record<string, unknown>
+    const data = await adminAPI.accounts.getIQSummary({
+      platform: typeof raw.platform === 'string' ? raw.platform : '',
+      type: typeof raw.type === 'string' ? raw.type : '',
+      plan_type: typeof raw.plan_type === 'string' ? raw.plan_type : '',
+      status: typeof raw.status === 'string' ? raw.status : '',
+      group: typeof raw.group === 'string' ? raw.group : '',
+      search: typeof raw.search === 'string' ? raw.search : '',
+      privacy_mode: typeof raw.privacy_mode === 'string' ? raw.privacy_mode : '',
+      usage_window: typeof raw.usage_window === 'string' ? raw.usage_window : ''
+    })
+    if (data && typeof data.total === 'number') {
+      iqSummary.value = data
+    }
+  } catch (err) {
+    console.warn('Failed to load IQ summary:', err)
+  } finally {
+    iqSummaryLoading.value = false
+  }
+}
+
+const selectIQStatusFilter = async (statusValue: string) => {
+  const next = (params as any).iq_status === statusValue ? '' : statusValue
+  ;(params as any).iq_status = next
+  clearSelection()
+  await reload()
+}
 
 const {
   selectedSet,
@@ -1300,6 +1458,7 @@ const load = async (options: AccountLoadOptions = {}) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = false
   requestParams.lite = '1'
+  void loadIQSummary()
   await baseLoad()
   if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
 }
@@ -1309,6 +1468,7 @@ const reload = async () => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = false
+  void loadIQSummary()
   await baseReload()
   await refreshTodayStatsBatch()
 }
@@ -1445,6 +1605,7 @@ const debouncedReload = () => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
+  void loadIQSummary()
   baseDebouncedReload()
 }
 
@@ -1516,6 +1677,7 @@ const isAnyModalOpen = computed(() => {
     showBulkEdit.value ||
     showTempUnsched.value ||
     showDeleteDialog.value ||
+    showDeleteErrorAccountsDialog.value ||
     showReAuth.value ||
     showTest.value ||
     showStats.value ||
@@ -1600,8 +1762,11 @@ const refreshAccountsIncrementally = async () => {
       toRaw(params) as {
         platform?: string
         type?: string
+        plan_type?: string
         status?: string
         privacy_mode?: string
+        usage_window?: string
+        iq_status?: string
         group?: string
         search?: string
         sort_by?: string
@@ -1931,6 +2096,45 @@ function getOpenAICompactTitle(row: any): string {
   return `${label} | ${t('admin.accounts.openai.compactLastChecked')}: ${formatDateTime(new Date(checkedAt))}`
 }
 
+function getHookAIIQMeta(row: any): { label: string; className: string; dotClass: string } | null {
+  const iq = row?.extra?.hookai_iq_check
+  if (!iq || typeof iq !== 'object') return null
+  switch (iq.status) {
+    case 'normal':
+      return {
+        label: t('admin.accounts.iqFilter.normal'),
+        className: 'text-emerald-600 dark:text-emerald-300',
+        dotClass: 'bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.14)]'
+      }
+    case 'degraded':
+      return {
+        label: t('admin.accounts.iqFilter.degraded'),
+        className: 'text-rose-600 dark:text-rose-300',
+        dotClass: 'bg-rose-500 shadow-[0_0_0_2px_rgba(244,63,94,0.14)]'
+      }
+    case 'error':
+      return {
+        label: t('admin.accounts.iqFilter.error'),
+        className: 'text-amber-600 dark:text-amber-300',
+        dotClass: 'bg-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.14)]'
+      }
+    default:
+      return null
+  }
+}
+
+function getHookAIIQTitle(row: any): string {
+  const iq = row?.extra?.hookai_iq_check
+  if (!iq || typeof iq !== 'object') return ''
+  const parts = [
+    iq.label || iq.status,
+    iq.model ? `${t('admin.accounts.iqFilter.model')}: ${iq.model}` : '',
+    iq.checked_at ? `${t('admin.accounts.iqFilter.checkedAt')}: ${iq.checked_at}` : '',
+    iq.detail ? `${t('admin.accounts.iqFilter.detail')}: ${iq.detail}` : ''
+  ].filter(Boolean)
+  return parts.join(' | ')
+}
+
 function getAntigravityTierClass(row: any): string {
   const tier = getAntigravityTierFromRow(row)
   switch (tier) {
@@ -2213,10 +2417,13 @@ const buildBulkEditFilterSnapshot = () => {
   return {
     platform: typeof rawParams.platform === 'string' ? rawParams.platform : '',
     type: typeof rawParams.type === 'string' ? rawParams.type : '',
+    plan_type: typeof rawParams.plan_type === 'string' ? rawParams.plan_type : '',
     status: typeof rawParams.status === 'string' ? rawParams.status : '',
     group: typeof rawParams.group === 'string' ? rawParams.group : '',
     search: typeof rawParams.search === 'string' ? rawParams.search : '',
     privacy_mode: typeof rawParams.privacy_mode === 'string' ? rawParams.privacy_mode : '',
+    usage_window: typeof rawParams.usage_window === 'string' ? rawParams.usage_window : '',
+    iq_status: typeof rawParams.iq_status === 'string' ? rawParams.iq_status : '',
     sort_by: typeof rawParams.sort_by === 'string' ? rawParams.sort_by : '',
     sort_order: sortOrder
   }
@@ -2293,9 +2500,12 @@ const ACCOUNT_PRIVACY_MODE_UNSET_QUERY_VALUE = '__unset__'
 const buildAccountQueryFilters = () => ({
   platform: params.platform || '',
   type: params.type || '',
+  plan_type: params.plan_type || '',
   status: params.status || '',
   group: params.group || '',
   privacy_mode: params.privacy_mode || '',
+  usage_window: params.usage_window || '',
+  iq_status: params.iq_status || '',
   search: params.search || '',
   sort_by: sortState.sort_by,
   sort_order: sortState.sort_order
@@ -2654,6 +2864,33 @@ const confirmCreateSparkShadow = async () => {
 }
 const handleDelete = (a: Account) => { deletingAcc.value = a; showDeleteDialog.value = true }
 const confirmDelete = async () => { if(!deletingAcc.value) return; try { await adminAPI.accounts.delete(deletingAcc.value.id); showDeleteDialog.value = false; deletingAcc.value = null; reload() } catch (error) { console.error('Failed to delete account:', error) } }
+
+const openDeleteErrorAccountsDialog = () => {
+  closeAccountToolsDropdown()
+  showDeleteErrorAccountsDialog.value = true
+}
+
+const confirmDeleteErrorAccounts = async () => {
+  if (deletingErrorAccounts.value) return
+  deletingErrorAccounts.value = true
+  try {
+    const result = await adminAPI.accounts.deleteErrorAccounts()
+    showDeleteErrorAccountsDialog.value = false
+    if (result.failed > 0) {
+      appStore.showError(t('admin.accounts.deleteErrorAccountsPartial', { success: result.success, failed: result.failed }))
+    } else if (result.success > 0) {
+      appStore.showSuccess(t('admin.accounts.deleteErrorAccountsSuccess', { count: result.success }))
+    } else {
+      appStore.showSuccess(t('admin.accounts.deleteErrorAccountsNone'))
+    }
+    await reload()
+  } catch (error) {
+    console.error('Failed to delete error accounts:', error)
+    appStore.showError(t('admin.accounts.deleteErrorAccountsFailed'))
+  } finally {
+    deletingErrorAccounts.value = false
+  }
+}
 const handleToggleSchedulable = async (a: Account) => {
   const nextSchedulable = !a.schedulable
   togglingSchedulable.value = a.id

@@ -103,9 +103,15 @@
     :api-base-url="appStore.apiBaseUrl"
     :login-href="isAuthenticated ? dashboardPath : '/login'"
   />
-
+</template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 useAuthStore、useAppStore、YuyuLanding 与 FeatureFlags
+ * [OUTPUT]: 渲染站点公开首页（支持自定义 HTML/iframe、极简首页与默认 YuyuLanding 小明 API 落地页）
+ * [POS]: views 的公开门户入口视图，承载 / 与 /home 路由
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
@@ -139,9 +145,6 @@ const isHomeContentUrl = computed(() => {
 // Theme
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
-// GitHub URL
-const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
-
 // Auth state
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const modelPlazaRequiresAuth = computed(
@@ -152,11 +155,6 @@ const showModelPlazaEntry = computed(
 )
 const isAdmin = computed(() => authStore.isAdmin)
 const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dashboard')
-const userInitial = computed(() => {
-  const user = authStore.user
-  if (!user || !user.email) return ''
-  return user.email.charAt(0).toUpperCase()
-})
 
 // Current year for footer
 const currentYear = computed(() => new Date().getFullYear())

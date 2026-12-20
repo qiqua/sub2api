@@ -562,6 +562,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/channels/price-catalog',
+    name: 'AdminPriceCatalog',
+    component: () => import('@/views/admin/PriceCatalogView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Global Model Prices',
+      titleKey: 'priceCatalog.title',
+      descriptionKey: 'priceCatalog.desc'
+    }
+  },
+  {
     path: '/admin/channels/monitor',
     name: 'AdminChannelMonitor',
     component: () => import('@/views/admin/ChannelMonitorView.vue'),
