@@ -4,7 +4,8 @@
 Member list
 vite.config.ts: 配置开发态公开设置注入、API 代理与 Rollup 分包策略（独立拆分 vendor-xlsx 等按需大依赖）
 src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边栏折叠宽度契约
-src/router/index.ts: 注册公共页、用户工作台与管理后台路由守卫及简易模式访问控制
+src/i18n/: 管理多语言运行时，将公共/用户端 core 词条与管理后台 adminLazy 词条按路由域按需拆分加载
+src/router/index.ts: 注册公共页、用户工作台与管理后台路由守卫、简易模式拦截及管理端词条预加载
 src/stores/: 管理全局应用公开配置、登录会话、管理端设置与新手指引状态
 src/components/home/YuyuLanding.vue: 渲染公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
 src/components/layout/: 提供 AppLayout 单滚动容器骨架、AppSidebar 导航菜单与 AuthLayout 认证外壳

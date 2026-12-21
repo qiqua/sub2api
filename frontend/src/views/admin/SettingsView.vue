@@ -9087,7 +9087,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from "vue";
+/**
+ * [INPUT]: depends on adminAPI.settings, useAdminSettingsStore, useAppStore, useStepUp, and async tab sub-editors
+ * [OUTPUT]: renders the multi-tab admin system configuration console (general, security, gateway, auth, payment, email, backup)
+ * [POS]: global platform configuration view in views/admin/SettingsView.vue
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, reactive, computed, defineAsyncComponent, onMounted, watch } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -9135,15 +9141,11 @@ import {
   type SiteBillingMode,
 } from "@/utils/siteBillingMode";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
-import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
-import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
-import BackupSettings from "@/views/admin/BackupView.vue";
-import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
   normalizeRechargeBonusMode,
@@ -9161,9 +9163,14 @@ import {
   isStepUpBlocked,
   stepUpBlockReason,
 } from "@/composables/useStepUp";
-import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
 import ExcelBpsSettings from "@/components/admin/settings/ExcelBpsSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
+
+const PaymentProviderList = defineAsyncComponent(() => import("@/components/payment/PaymentProviderList.vue"));
+const PaymentProviderDialog = defineAsyncComponent(() => import("@/components/payment/PaymentProviderDialog.vue"));
+const BackupSettings = defineAsyncComponent(() => import("@/views/admin/BackupView.vue"));
+const EmailTemplateEditor = defineAsyncComponent(() => import("@/views/admin/settings/EmailTemplateEditor.vue"));
+const AdminAccessKeysSettings = defineAsyncComponent(() => import("@/components/admin/settings/AdminAccessKeysSettings.vue"));
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";

@@ -792,7 +792,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.users/groups/dashboard, useAppStore, DataTable, and async user management modals
+ * [OUTPUT]: renders the admin user directory, batch usage/cost breakdown cells, and lazy-loaded balance/quota/group modals
+ * [POS]: user administration view in views/admin/UsersView.vue
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -816,20 +822,21 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import Select from '@/components/common/Select.vue'
 import { buildApiKeyGroupFilterOptions } from './apiKeyGroupFilterOptions'
-import UserAttributesConfigModal from '@/components/user/UserAttributesConfigModal.vue'
 import UserConcurrencyCell from '@/components/user/UserConcurrencyCell.vue'
 import PlatformUsageBreakdown from '@/components/user/PlatformUsageBreakdown.vue'
 import PlatformCostCell from '@/components/user/PlatformCostCell.vue'
 import UserPlatformQuotaCell from '@/components/user/UserPlatformQuotaCell.vue'
-import UserCreateModal from '@/components/admin/user/UserCreateModal.vue'
-import UserEditModal from '@/components/admin/user/UserEditModal.vue'
-import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal.vue'
-import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaModal.vue'
-import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
-import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
-import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
-import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
-import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
+
+const UserAttributesConfigModal = defineAsyncComponent(() => import('@/components/user/UserAttributesConfigModal.vue'))
+const UserCreateModal = defineAsyncComponent(() => import('@/components/admin/user/UserCreateModal.vue'))
+const UserEditModal = defineAsyncComponent(() => import('@/components/admin/user/UserEditModal.vue'))
+const BulkEditUserModal = defineAsyncComponent(() => import('@/components/admin/user/BulkEditUserModal.vue'))
+const UserPlatformQuotaModal = defineAsyncComponent(() => import('@/components/admin/user/UserPlatformQuotaModal.vue'))
+const UserApiKeysModal = defineAsyncComponent(() => import('@/components/admin/user/UserApiKeysModal.vue'))
+const UserAllowedGroupsModal = defineAsyncComponent(() => import('@/components/admin/user/UserAllowedGroupsModal.vue'))
+const UserBalanceModal = defineAsyncComponent(() => import('@/components/admin/user/UserBalanceModal.vue'))
+const UserBalanceHistoryModal = defineAsyncComponent(() => import('@/components/admin/user/UserBalanceHistoryModal.vue'))
+const GroupReplaceModal = defineAsyncComponent(() => import('@/components/admin/user/GroupReplaceModal.vue'))
 
 const appStore = useAppStore()
 

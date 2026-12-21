@@ -1356,7 +1356,13 @@
 </template>
 
 <script setup lang="ts">
-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+/**
+ * [INPUT]: depends on keysAPI, authAPI, usageAPI, userGroupsAPI, DataTable, EndpointPopover, and async key modals
+ * [OUTPUT]: renders the user API key management console with search, group/status filters, auto-routing, and column settings
+ * [POS]: user API key lifecycle view in views/user/KeysView.vue
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+	import { ref, reactive, computed, defineAsyncComponent, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
@@ -1367,7 +1373,6 @@ const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import KeyConcurrencyLimitInput from '@/components/keys/KeyConcurrencyLimitInput.vue'
 import { MAX_KEY_CONCURRENCY_LIMIT, parseKeyConcurrencyLimit } from '@/utils/keyConcurrencyLimit'
 	import DataTable from '@/components/common/DataTable.vue'
@@ -1378,8 +1383,10 @@ import { MAX_KEY_CONCURRENCY_LIMIT, parseKeyConcurrencyLimit } from '@/utils/key
 	import Select from '@/components/common/Select.vue'
 	import SearchInput from '@/components/common/SearchInput.vue'
 	import Icon from '@/components/icons/Icon.vue'
-	import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
+
+	const BulkEditKeysModal = defineAsyncComponent(() => import('@/components/keys/BulkEditKeysModal.vue'))
+	const UseKeyModal = defineAsyncComponent(() => import('@/components/keys/UseKeyModal.vue'))
 	import GroupBadge from '@/components/common/GroupBadge.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 	import type { ApiKey, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'

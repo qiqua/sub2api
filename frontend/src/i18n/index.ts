@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on vue-i18n, ./locales/{en,zh}/core, and ./locales/{en,zh}/adminLazy
+ * [OUTPUT]: exports i18n, initI18n, loadLocaleMessages, ensureAdminLocaleMessages, setLocale, getLocale, and availableLocales
+ * [POS]: global i18n runtime loading core messages on boot and merging admin messages on demand
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { createI18n } from 'vue-i18n'
 
 type LocaleCode = 'en' | 'zh'
@@ -7,9 +13,14 @@ type LocaleMessages = Record<string, any>
 const LOCALE_KEY = 'sub2api_locale'
 const DEFAULT_LOCALE: LocaleCode = 'en'
 
-const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
-  en: () => import('./locales/en'),
-  zh: () => import('./locales/zh')
+const coreLocaleLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
+  en: () => import('./locales/en/core'),
+  zh: () => import('./locales/zh/core')
+}
+
+const adminLocaleLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
+  en: () => import('./locales/en/adminLazy'),
+  zh: () => import('./locales/zh/adminLazy')
 }
 
 function isLocaleCode(value: string): value is LocaleCode {
@@ -41,16 +52,31 @@ export const i18n = createI18n({
 })
 
 const loadedLocales = new Set<LocaleCode>()
+const loadedAdminLocales = new Set<LocaleCode>()
+let adminScopeActive = false
 
 export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
   if (loadedLocales.has(locale)) {
     return
   }
 
-  const loader = localeLoaders[locale]
+  const loader = coreLocaleLoaders[locale]
   const module = await loader()
   i18n.global.setLocaleMessage(locale, module.default)
   loadedLocales.add(locale)
+}
+
+export async function ensureAdminLocaleMessages(locale: LocaleCode = getLocale()): Promise<void> {
+  adminScopeActive = true
+  await loadLocaleMessages(locale)
+  if (loadedAdminLocales.has(locale)) {
+    return
+  }
+
+  const loader = adminLocaleLoaders[locale]
+  const module = await loader()
+  i18n.global.mergeLocaleMessage(locale, module.default)
+  loadedAdminLocales.add(locale)
 }
 
 export async function initI18n(): Promise<void> {
@@ -65,6 +91,9 @@ export async function setLocale(locale: string): Promise<void> {
   }
 
   await loadLocaleMessages(locale)
+  if (adminScopeActive || window.location.pathname.startsWith('/admin')) {
+    await ensureAdminLocaleMessages(locale)
+  }
   i18n.global.locale.value = locale
   localStorage.setItem(LOCALE_KEY, locale)
   document.documentElement.setAttribute('lang', locale)

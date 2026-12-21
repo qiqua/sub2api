@@ -1,29 +1,17 @@
-import adminAccessKeys from './adminAccessKeys'
-import mcp from './mcp'
-import landing from './landing'
-import common from './common'
-import dashboard from './dashboard'
-import channelMonitorV2 from './channelMonitorV2'
-import channelMonitorV3 from './channelMonitorV3'
-import batchImage from './batchImage'
-import canvas from './canvas'
-import canvasLibrary from './canvasLibrary'
-import admin from './admin'
-import misc from './misc'
-import consoleReplica from './consoleReplica'
+/**
+ * [INPUT]: depends on ./core and ./adminLazy Chinese locale bundles
+ * [OUTPUT]: exports the full merged Chinese locale dictionary for schema validation tests and static consumers
+ * [POS]: full Chinese locale aggregator in i18n/locales/zh
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import core from './core'
+import adminLazy from './adminLazy'
 
 export default {
-  adminAccessKeys,
-  mcp,
-  ...landing,
-  ...common,
-  ...dashboard,
-  ...channelMonitorV2,
-  ...channelMonitorV3,
-  ...batchImage,
-  canvas,
-  canvasLibrary,
-  admin,
-  ...misc,
-  ...consoleReplica,
+  ...core,
+  adminAccessKeys: adminLazy.adminAccessKeys,
+  admin: {
+    ...core.admin,
+    ...adminLazy.admin,
+  },
 }

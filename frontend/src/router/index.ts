@@ -1,9 +1,11 @@
 /**
- * Vue Router configuration for Sub2API frontend
- * Defines all application routes with lazy loading and navigation guards
+ * [INPUT]: depends on vue-router, auth/app/adminSettings/adminCompliance stores, i18n, and lazy route view imports
+ * [OUTPUT]: exports the singleton Vue Router instance with authentication, simple-mode, feature-flag, and admin-locale guards
+ * [POS]: central client-side routing table and navigation pipeline in src/router/index.ts
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import * as i18nModule from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
@@ -877,6 +879,13 @@ router.beforeEach(async (to, _from, next) => {
   if (!authInitialized) {
     authStore.checkAuth()
     authInitialized = true
+  }
+
+  if (
+    (to.path.startsWith('/admin') || to.meta.requiresAdmin === true) &&
+    typeof i18nModule.ensureAdminLocaleMessages === 'function'
+  ) {
+    await i18nModule.ensureAdminLocaleMessages()
   }
 
   // Set page title

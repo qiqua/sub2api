@@ -288,6 +288,13 @@ const BaseDialogRenderStub = {
   template: '<div v-if="show" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
 }
 
+const BulkEditKeysModalStub = {
+  name: 'BulkEditKeysModal',
+  props: ['show', 'selectedKeys', 'groups'],
+  emits: ['close', 'updated'],
+  template: '<div />',
+}
+
 const mountView = async (_options: { renderDialog?: boolean } = {}) => {
   const wrapper = mount(KeysView, {
     global: {
@@ -303,7 +310,7 @@ const mountView = async (_options: { renderDialog?: boolean } = {}) => {
         SearchInput: SearchInputStub,
         Icon: IconStub,
         UseKeyModal: true,
-        BulkEditKeysModal: true,
+        BulkEditKeysModal: BulkEditKeysModalStub,
         EndpointPopover: true,
         GroupBadge: true,
         GroupOptionItem: true,
