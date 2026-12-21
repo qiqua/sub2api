@@ -15,6 +15,7 @@ describe('domain-split locale loading', () => {
     expect(i18n.global.getLocaleMessage('en')).toEqual(en)
 
     await loadLocaleMessages('zh')
+    expect(i18n.global.getLocaleMessage('zh')).toEqual(zhCore)
     await ensureAdminLocaleMessages('zh')
     expect(i18n.global.getLocaleMessage('zh')).toEqual(zh)
   })

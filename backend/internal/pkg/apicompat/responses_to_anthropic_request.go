@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ResponsesRequest 模型与 internal/pkg/claude 推理档位目录
+ * [OUTPUT]: 对外提供 ResponsesToAnthropicRequest 与 ResponsesToAnthropicRequestWithOptions 转换器
+ * [POS]: internal/pkg/apicompat 的出站 Anthropic Messages 构造器，按 NativeTarget 注入停止词、严格 JSON Schema 与自适应思考
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package apicompat
 
 import (
@@ -13,7 +19,61 @@ import (
 // Anthropic Messages request. This is the reverse of AnthropicToResponses and
 // enables Anthropic platform groups to accept OpenAI Responses API requests
 // by converting them to the native /v1/messages format before forwarding upstream.
+type ResponsesToAnthropicOptions struct {
+	// NativeTarget 标记最终发往原生 Anthropic Messages 端点的请求，启用 stop_sequences、output_config.format 与自适应思考切换。
+	NativeTarget bool
+}
+
 func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, error) {
+	return ResponsesToAnthropicRequestWithOptions(req, ResponsesToAnthropicOptions{})
+}
+
+func ResponsesToAnthropicRequestWithOptions(req *ResponsesRequest, opts ResponsesToAnthropicOptions) (*AnthropicRequest, error) {
+	out, err := responsesToAnthropicRequest(req, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.NativeTarget {
+		applyResponsesOutputControls(out, req)
+	}
+	return out, nil
+}
+
+func applyResponsesOutputControls(out *AnthropicRequest, req *ResponsesRequest) {
+	out.StopSeqs = responsesStopToAnthropicStopSequences(req.Stop)
+	if req.Text == nil || !strings.Contains(strings.ToLower(req.Model), "claude") {
+		return
+	}
+	if format := responsesTextFormatToAnthropicOutputFormat(req.Text.Format); len(format) > 0 {
+		if out.OutputConfig == nil {
+			out.OutputConfig = &AnthropicOutputConfig{}
+		}
+		out.OutputConfig.Format = format
+	}
+}
+
+func responsesStopToAnthropicStopSequences(raw json.RawMessage) []string {
+	raw = normalizedRawJSON(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	var sequences []string
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		sequences = []string{single}
+	} else if err := json.Unmarshal(raw, &sequences); err != nil {
+		return nil
+	}
+	var out []string
+	for _, sequence := range sequences {
+		if strings.TrimSpace(sequence) != "" {
+			out = append(out, sequence)
+		}
+	}
+	return out
+}
+
+func responsesToAnthropicRequest(req *ResponsesRequest, opts ResponsesToAnthropicOptions) (*AnthropicRequest, error) {
 	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
@@ -139,11 +199,14 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 	if req.Reasoning != nil && req.Reasoning.Effort != "" {
 		effort := mapResponsesEffortToAnthropic(req.Reasoning.Effort)
 		out.OutputConfig = &AnthropicOutputConfig{Effort: effort}
-		// Enable thinking for non-low efforts
 		if effort != "low" {
-			out.Thinking = &AnthropicThinking{
-				Type:         "enabled",
-				BudgetTokens: defaultThinkingBudget(effort),
+			if opts.NativeTarget && claude.RejectsManualThinkingBudget(req.Model) {
+				out.Thinking = &AnthropicThinking{Type: "adaptive"}
+			} else {
+				out.Thinking = &AnthropicThinking{
+					Type:         "enabled",
+					BudgetTokens: defaultThinkingBudget(effort),
+				}
 			}
 		}
 	}

@@ -453,6 +453,8 @@
           </div>
         </div>
       </section>
+
+      <PelicanShowcaseCard />
     </div>
   </AppLayout>
 </template>
@@ -468,6 +470,7 @@ import Select from '@/components/common/Select.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
 import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'
 import { useAuthStore } from '@/stores/auth'

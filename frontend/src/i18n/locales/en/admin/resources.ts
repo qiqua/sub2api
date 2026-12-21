@@ -385,6 +385,7 @@ export default {
       editAnnouncement: 'Edit Announcement',
       deleteAnnouncement: 'Delete Announcement',
       searchAnnouncements: 'Search announcements...',
+      headerBadge: 'Header Ticker',
       status: 'Status',
       allStatus: 'All Status',
       columns: {
@@ -399,6 +400,8 @@ export default {
       statusLabels: {
         draft: 'Draft',
         active: 'Active',
+        scheduled: 'Scheduled',
+        expired: 'Expired',
         archived: 'Archived'
       },
       notifyModeLabels: {
@@ -411,6 +414,8 @@ export default {
         status: 'Status',
         notifyMode: 'Notify Mode',
         notifyModeHint: 'Popup mode will show a popup notification to users',
+        showInHeader: 'Show in header ticker',
+        showInHeaderHint: 'When enabled, active in-window announcements rotate in the top navigation bar.',
         startsAt: 'Starts At',
         endsAt: 'Ends At',
         startsAtHint: 'Leave empty to start immediately',

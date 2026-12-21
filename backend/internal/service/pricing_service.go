@@ -259,7 +259,10 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
-	CacheCreationInputTokenCostExplicit bool `json:"-"`
+	catalogSource                       string
+	managedTokenRates                   bool
+	CacheCreationInputTokenCost12h      *float64 `json:"cache_creation_input_token_cost_12h,omitempty"`
+	CacheCreationInputTokenCostExplicit bool     `json:"-"`
 	priceOverrides                      tokenPriceOverrides
 	InputCostPerToken                   float64 `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
@@ -326,6 +329,7 @@ type LiteLLMRawEntry struct {
 type PricingService struct {
 	cfg          *config.Config
 	remoteClient PricingRemoteClient
+	catalog      priceCatalogRuntime
 	mu           sync.RWMutex
 	pricingData  map[string]*LiteLLMModelPricing
 	lastUpdated  time.Time
@@ -358,10 +362,12 @@ func (s *PricingService) Initialize() error {
 	}
 
 	// 首次加载价格数据
-	if err := s.checkAndUpdatePricing(); err != nil {
-		logger.LegacyPrintf("service.pricing", "[Pricing] Initial load failed, using fallback: %v", err)
-		if err := s.useFallbackPricing(); err != nil {
-			return fmt.Errorf("failed to load pricing data: %w", err)
+	if !s.catalogManaged() {
+		if err := s.checkAndUpdatePricing(); err != nil {
+			logger.LegacyPrintf("service.pricing", "[Pricing] Initial load failed, using fallback: %v", err)
+			if err := s.useFallbackPricing(); err != nil {
+				return fmt.Errorf("failed to load pricing data: %w", err)
+			}
 		}
 	}
 
@@ -411,12 +417,12 @@ func (s *PricingService) startUpdateScheduler() {
 		for {
 			select {
 			case <-ticker.C:
-				if remoteEnabled {
+				if remoteEnabled && !s.catalogManaged() {
 					if err := s.syncWithRemote(); err != nil {
 						logger.LegacyPrintf("service.pricing", "[Pricing] Sync failed: %v", err)
 					}
 				}
-				if watchCustom {
+				if watchCustom && !s.catalogManaged() {
 					s.reloadIfCustomFilesChanged()
 				}
 			case <-s.stopCh:
@@ -636,7 +642,7 @@ func (s *PricingService) reloadCustomPricingLayers() error {
 
 	s.mu.Lock()
 	warnDroppedLongContextLadders(s.pricingData, data)
-	s.pricingData = data
+	s.installFilePricesLocked(data)
 	s.customFilesHash = fingerprint
 	s.mu.Unlock()
 
@@ -703,7 +709,7 @@ func (s *PricingService) downloadPricingData() error {
 	// 更新内存数据
 	s.mu.Lock()
 	warnDroppedLongContextLadders(s.pricingData, data)
-	s.pricingData = data
+	s.installFilePricesLocked(data)
 	s.lastUpdated = time.Now()
 	s.localHash = syncHash
 	s.customFilesHash = customFilesHash
@@ -1127,8 +1133,16 @@ func (s *PricingService) buildPricingData(body []byte) (map[string]*LiteLLMModel
 	if err != nil {
 		return nil, "", err
 	}
+	for _, p := range data {
+		p.catalogSource = "synced"
+	}
 	data = s.mergeFallbackPricingData(data)
 	data = s.mergeOverrideOnlyModels(data)
+	for name := range s.loadPricingOverrideEntries() {
+		if p := data[name]; p != nil {
+			p.catalogSource = "file"
+		}
+	}
 	return data, fingerprint, nil
 }
 
@@ -1150,7 +1164,16 @@ func (s *PricingService) loadPricingData(filePath string) error {
 
 	s.mu.Lock()
 	warnDroppedLongContextLadders(s.pricingData, pricingData)
-	s.pricingData = pricingData
+	if s.cfg != nil && strings.TrimSpace(s.cfg.Pricing.FallbackFile) != "" {
+		if fallback, fbErr := os.ReadFile(s.cfg.Pricing.FallbackFile); fbErr == nil && bytes.Equal(fallback, data) {
+			for _, p := range pricingData {
+				if p.catalogSource == "synced" {
+					p.catalogSource = "builtin"
+				}
+			}
+		}
+	}
+	s.installFilePricesLocked(pricingData)
 	s.localHash = hashStr
 	s.customFilesHash = customFilesHash
 
@@ -1888,6 +1911,9 @@ func (s *PricingService) GetStatus() map[string]any {
 
 // ForceUpdate 强制更新
 func (s *PricingService) ForceUpdate() error {
+	if s.catalogManaged() {
+		return invalidCatalog("Use the catalog preview and approval workflow.")
+	}
 	return s.downloadPricingData()
 }
 

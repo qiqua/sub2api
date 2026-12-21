@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AccountRepository、GroupRepository、ProxyRepository 及 OAuth 刷新与导入策略组件
+ * [OUTPUT]: 对外提供 adminServiceImpl 的账号管理、复制、批量更新、多维筛选与默认套餐优先级初始化能力
+ * [POS]: internal/service 的管理端账号编排实现，由 AccountHandler 调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -522,7 +528,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Extra:       accountExtra,
 		ProxyID:     input.ProxyID,
 		Concurrency: normalizeAccountConcurrency(input.Platform, input.Type, input.Concurrency),
-		Priority:    input.Priority,
+		Priority:    normalizeOpenAIAccountPriority(input.Platform, input.Type, input.Credentials, input.Priority),
 		Status:      StatusActive,
 		Schedulable: true,
 	}

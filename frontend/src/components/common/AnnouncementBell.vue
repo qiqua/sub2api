@@ -312,6 +312,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 useAnnouncementStore、marked、DOMPurify 与 useBodyScrollLock
+ * [OUTPUT]: 渲染顶栏公告铃铛与详情抽屉，并通过 defineExpose 暴露 openDetail 供 AnnouncementTicker 联动打开
+ * [POS]: components/common 的公告中心入口组件，挂载于 AppHeader
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
@@ -429,6 +435,8 @@ watch(
   },
   { immediate: true }
 )
+
+defineExpose({ openDetail })
 </script>
 
 <style scoped>

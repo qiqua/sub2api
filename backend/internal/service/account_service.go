@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AccountRepository、GroupRepository 与 BillingService 定价门禁
+ * [OUTPUT]: 对外提供 AccountService 账号增删改查、分组绑定校验与套餐默认优先级归一化能力
+ * [POS]: internal/service 的通用账号应用服务层，与 admin_account.go 共享账号创建规范
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -249,7 +255,7 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 		Extra:       prepareCodexFingerprintExtraForCreate(req.Platform, req.Type, req.Extra),
 		ProxyID:     req.ProxyID,
 		Concurrency: req.Concurrency,
-		Priority:    req.Priority,
+		Priority:    normalizeOpenAIAccountPriority(req.Platform, req.Type, req.Credentials, req.Priority),
 		Status:      StatusActive,
 		ExpiresAt:   req.ExpiresAt,
 	}

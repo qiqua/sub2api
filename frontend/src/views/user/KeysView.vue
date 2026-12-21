@@ -1357,9 +1357,9 @@
 
 <script setup lang="ts">
 /**
- * [INPUT]: depends on keysAPI, authAPI, usageAPI, userGroupsAPI, DataTable, EndpointPopover, and async key modals
- * [OUTPUT]: renders the user API key management console with search, group/status filters, auto-routing, and column settings
- * [POS]: user API key lifecycle view in views/user/KeysView.vue
+ * [INPUT]: 依赖 keysAPI、usageAPI、userGroupsAPI、authAPI、全局公开设置及按需加载的密钥弹窗组件
+ * [OUTPUT]: 渲染用户 API 密钥管理列表、搜索/筛选、接入点浮层、创建/批量编辑弹窗与 CCS 客户端一键导入
+ * [POS]: views/user 的密钥生命周期管理页面，为外部客户端与内置 AI 对话工作台提供网关凭证
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 	import { ref, reactive, computed, defineAsyncComponent, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'

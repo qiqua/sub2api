@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 internal/pkg/httpclient 构建可选代理 HTTP 客户端，依赖 internal/util/urlvalidator 做 DNS 解析 IP 安全校验
+ * [OUTPUT]: 对外提供 NewPricingRemoteClient，实现 service.PricingRemoteClient 与全局模型价卡防重定向拉取能力（FetchCatalogJSON）
+ * [POS]: repository 层远程价格数据读取适配器，为 PricingService 与全局模型价卡审阅提供受限大小与防 SSRF 重定向的远程抓取
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 package repository
 
 import (
@@ -6,12 +13,18 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 )
+
+// ============================================================================
+// 远程价格客户端定义与构造
+// ============================================================================
 
 type pricingRemoteClient struct {
 	httpClient *http.Client
@@ -27,18 +40,16 @@ func (c *pricingRemoteClientError) FetchPricingJSON(_ context.Context, _ string)
 	return nil, c.err
 }
 
+func (c *pricingRemoteClientError) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
+	return c.FetchPricingJSON(ctx, raw)
+}
+
 func (c *pricingRemoteClientError) FetchHashText(_ context.Context, _ string) (string, error) {
 	return "", c.err
 }
 
 // NewPricingRemoteClient 创建定价数据远程客户端
-// proxyURL 为空时直连，支持 http/https/socks5/socks5h 协议
-// 代理配置失败时行为由 allowDirectOnProxyError 控制：
-//   - false（默认）：返回错误占位客户端，禁止回退到直连
-//   - true：回退到直连（仅限管理员显式开启）
 func NewPricingRemoteClient(proxyURL string, allowDirectOnProxyError bool) service.PricingRemoteClient {
-	// 安全说明：httpclient.GetClient 的错误链（url.Parse / proxyutil）不含明文代理凭据，
-	// 但仍通过 slog 仅在服务端日志记录，不会暴露给 HTTP 响应。
 	sharedClient, err := httpclient.GetClient(httpclient.Options{
 		Timeout:  30 * time.Second,
 		ProxyURL: proxyURL,
@@ -55,13 +66,36 @@ func NewPricingRemoteClient(proxyURL string, allowDirectOnProxyError bool) servi
 	}
 }
 
-func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// ============================================================================
+// 价格 JSON 与哈希拉取（防重定向 + 32 MiB 体积上限）
+// ============================================================================
+
+func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, rawURL string) ([]byte, error) {
+	return fetchPricingBody(ctx, c.httpClient, rawURL)
+}
+
+// FetchCatalogJSON 拉取管理员选定的价格目录 JSON：强校验解析后 IP 并禁止跨域重定向。
+func (c *pricingRemoteClient) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err = urlvalidator.ValidateResolvedIP(u.Hostname()); err != nil {
+		return nil, err
+	}
+	client := *c.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return fetchPricingBody(ctx, &client, raw)
+}
+
+func fetchPricingBody(ctx context.Context, client *http.Client, targetURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := c.httpClient.Do(req)
+	//nolint:gosec // G704: targetURL 已由 PricingService 白名单与 urlvalidator 校验主机及解析 IP
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -71,15 +105,21 @@ func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, url string) 
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	const maxSize = 32 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if len(body) > maxSize {
+		return nil, fmt.Errorf("price file exceeds 32 MiB")
+	}
+	return body, err
 }
 
-func (c *pricingRemoteClient) FetchHashText(ctx context.Context, url string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func (c *pricingRemoteClient) FetchHashText(ctx context.Context, targetURL string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return "", err
 	}
 
+	//nolint:gosec // G704: targetURL 已由 PricingService.validatePricingURL 校验域名白名单
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return "", err
@@ -90,12 +130,11 @@ func (c *pricingRemoteClient) FetchHashText(ctx context.Context, url string) (st
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return "", err
 	}
 
-	// 哈希文件格式：hash  filename 或者纯 hash
 	hash := strings.TrimSpace(string(body))
 	parts := strings.Fields(hash)
 	if len(parts) > 0 {

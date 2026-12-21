@@ -5,6 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import adminAccessKeys from './adminAccessKeys'
+import priceCatalog from './priceCatalog'
 import channels from './admin/channels'
 import accounts from './admin/accounts'
 import ops from './admin/ops'
@@ -22,6 +23,7 @@ import oauthImport from './admin/oauthImport'
 
 export default {
   adminAccessKeys,
+  priceCatalog,
   admin: {
     qualityPlan,
     qualityBPS,

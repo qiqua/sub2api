@@ -382,6 +382,7 @@ export default {
       editAnnouncement: '编辑公告',
       deleteAnnouncement: '删除公告',
       searchAnnouncements: '搜索公告...',
+      headerBadge: '顶栏轮播',
       status: '状态',
       allStatus: '全部状态',
       columns: {
@@ -396,6 +397,8 @@ export default {
       statusLabels: {
         draft: '草稿',
         active: '展示中',
+        scheduled: '待生效',
+        expired: '已结束',
         archived: '已归档'
       },
       notifyModeLabels: {
@@ -408,6 +411,8 @@ export default {
         status: '状态',
         notifyMode: '通知方式',
         notifyModeHint: '弹窗模式会自动弹出通知给用户',
+        showInHeader: '在顶栏轮播显示',
+        showInHeaderHint: '开启后，状态为展示中且在有效期内的公告将在全局顶栏循环轮播。',
         startsAt: '开始时间',
         endsAt: '结束时间',
         startsAtHint: '留空表示立即生效',

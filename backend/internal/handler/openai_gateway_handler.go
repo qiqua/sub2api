@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、BillingCacheService 与 APIKey/Subscription 鉴权上下文
+ * [OUTPUT]: 对外提供 OpenAI Responses HTTP/SSE 与 WebSocket v2 网关入站控制器
+ * [POS]: internal/handler 的 OpenAI 兼容网关核心处理器，负责入站参数校验、选号故障转移与响应流桥接
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package handler
 
 import (
@@ -5142,8 +5148,8 @@ var openAIWSUserSlotWait = 60 * time.Second
 // acquired is false without an error when the wait timed out, the wait queue
 // is full or the connection context ended; callers close the connection with
 // StatusTryAgainLater as before.
-func (h *OpenAIGatewayHandler) acquireOpenAIWSUserSlot(ctx context.Context, subject middleware2.AuthSubject, apiKeyID int64) (func(), bool, error) {
-	releaseFunc, err := h.concurrencyHelper.AcquireUserSlotForAPIKeyWithWait(ctx, subject.UserID, subject.Concurrency, apiKeyID, openAIWSUserSlotWait)
+func (h *OpenAIGatewayHandler) acquireOpenAIWSUserSlot(ctx context.Context, subject middleware2.AuthSubject, _ int64) (func(), bool, error) {
+	releaseFunc, err := h.concurrencyHelper.AcquireUserSlotForAPIKeyWithWait(ctx, subject.UserID, subject.Concurrency, 0, openAIWSUserSlotWait)
 	if err == nil {
 		return releaseFunc, true, nil
 	}

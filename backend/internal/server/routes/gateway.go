@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Gin Engine、handler.Handlers、APIKeyAuthMiddleware、CompositeRouteResolver 与网关服务配置
+ * [OUTPUT]: 对外提供 RegisterGatewayRoutes，挂载 Claude、OpenAI、Gemini、xAI 等多协议数据面路由
+ * [POS]: internal/server/routes 的网关数据面路由中枢，衔接鉴权中间件、混合池解析与各协议控制器
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package routes
 
 import (

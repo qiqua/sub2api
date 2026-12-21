@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AdminService、OAuth 服务簇、AccountUsageService、AccountTestService 与并发/限流缓存组件
+ * [OUTPUT]: 对外提供 AccountHandler 与 OAuthHandler 全量管理后台账号 CRUD、多维筛选与协商缓存 HTTP 接口
+ * [POS]: internal/handler/admin 的账号管理主控制器，与 account_iq_summary_handler.go 共享 AccountHandler
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 // Package admin provides HTTP handlers for administrative operations.
 package admin
 
@@ -651,6 +657,12 @@ func (h *AccountHandler) List(c *gin.Context) {
 	status := c.Query("status")
 	search := c.Query("search")
 	privacyMode := strings.TrimSpace(c.Query("privacy_mode"))
+	usageWindow := strings.TrimSpace(c.Query("usage_window"))
+	planType := strings.TrimSpace(c.Query("plan_type"))
+	if len(planType) > 100 {
+		planType = planType[:100]
+	}
+	iqStatus := strings.TrimSpace(c.Query("iq_status"))
 	sortBy := c.DefaultQuery("sort_by", "name")
 	sortOrder := c.DefaultQuery("sort_order", "asc")
 	// 标准化和验证 search 参数
@@ -680,7 +692,10 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 	}
 
-	accounts, total, err := h.adminService.ListAccounts(c.Request.Context(), page, pageSize, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
+	listCtx := service.WithAccountIQStatusFilter(c.Request.Context(), iqStatus)
+	listCtx = service.WithAccountUsageWindowFilter(listCtx, usageWindow)
+	listCtx = service.WithAccountPlanTypeFilter(listCtx, planType)
+	accounts, total, err := h.adminService.ListAccounts(listCtx, page, pageSize, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -725,7 +740,9 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 	}
 	if includeSchedulerScore && pageHasOpenAIAccounts {
-		schedulerFilterPool := h.listAccountSchedulerScoreFilterPool(c.Request.Context(), platform, accountType, status, search, groupID, privacyMode)
+		poolCtx := service.WithAccountIQStatusFilter(c.Request.Context(), iqStatus)
+		poolCtx = service.WithAccountPlanTypeFilter(poolCtx, planType)
+		schedulerFilterPool := h.listAccountSchedulerScoreFilterPool(poolCtx, platform, accountType, status, search, groupID, privacyMode)
 		schedulerScores, schedulerGroupScores = h.buildOpenAIAccountSchedulerScores(c.Request.Context(), accounts, schedulerFilterPool)
 	}
 
@@ -860,7 +877,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 				CurrentRPM:         item.CurrentRPM,
 			}
 		}
-		etag := buildAccountsListETag(compact, total, page, pageSize, platform, accountType, status, search, true)
+		etag := buildAccountsListETag(compact, total, page, pageSize, platform, accountType, status, search, planType+"|"+usageWindow+"|"+iqStatus, true)
 		if etag != "" {
 			c.Header("ETag", etag)
 			c.Header("Vary", "If-None-Match")
@@ -873,7 +890,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 		return
 	}
 
-	etag := buildAccountsListETag(result, total, page, pageSize, platform, accountType, status, search, false)
+	etag := buildAccountsListETag(result, total, page, pageSize, platform, accountType, status, search, planType+"|"+usageWindow+"|"+iqStatus, false)
 	if etag != "" {
 		c.Header("ETag", etag)
 		c.Header("Vary", "If-None-Match")
@@ -890,29 +907,31 @@ func buildAccountsListETag[T any](
 	items []T,
 	total int64,
 	page, pageSize int,
-	platform, accountType, status, search string,
+	platform, accountType, status, search, extraFilterKey string,
 	lite bool,
 ) string {
 	payload := struct {
-		Total       int64  `json:"total"`
-		Page        int    `json:"page"`
-		PageSize    int    `json:"page_size"`
-		Platform    string `json:"platform"`
-		AccountType string `json:"type"`
-		Status      string `json:"status"`
-		Search      string `json:"search"`
-		Lite        bool   `json:"lite"`
-		Items       []T    `json:"items"`
+		Total          int64  `json:"total"`
+		Page           int    `json:"page"`
+		PageSize       int    `json:"page_size"`
+		Platform       string `json:"platform"`
+		AccountType    string `json:"type"`
+		Status         string `json:"status"`
+		Search         string `json:"search"`
+		ExtraFilterKey string `json:"extra_filter_key,omitempty"`
+		Lite           bool   `json:"lite"`
+		Items          []T    `json:"items"`
 	}{
-		Total:       total,
-		Page:        page,
-		PageSize:    pageSize,
-		Platform:    platform,
-		AccountType: accountType,
-		Status:      status,
-		Search:      search,
-		Lite:        lite,
-		Items:       items,
+		Total:          total,
+		Page:           page,
+		PageSize:       pageSize,
+		Platform:       platform,
+		AccountType:    accountType,
+		Status:         status,
+		Search:         search,
+		ExtraFilterKey: extraFilterKey,
+		Lite:           lite,
+		Items:          items,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

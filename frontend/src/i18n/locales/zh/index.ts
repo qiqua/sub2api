@@ -10,6 +10,7 @@ import adminLazy from './adminLazy'
 export default {
   ...core,
   adminAccessKeys: adminLazy.adminAccessKeys,
+  priceCatalog: adminLazy.priceCatalog,
   admin: {
     ...core.admin,
     ...adminLazy.admin,

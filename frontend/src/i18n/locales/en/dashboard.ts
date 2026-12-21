@@ -1111,5 +1111,122 @@ export default {
     selectDateRange: 'Select date range'
   },
 
+  // AI Chat & Multimodal Workspace
+  chatStudio: {
+    title: 'AI Chat Workspace',
+    description: 'Use your API keys to run streaming chat, document/vision analysis, AI image generation, and smart PPT decks',
+    modes: {
+      chat: 'Chat',
+      image: 'AI Image',
+      ppt: 'Smart PPT'
+    },
+    toolbar: {
+      noActiveKey: 'No active API key',
+      loadingModels: 'Loading allowed models...',
+      noModels: 'No models available for this key',
+      exportMarkdown: 'Export session as Markdown'
+    },
+    presets: {
+      title: 'System Prompt & Role Presets',
+      placeholder: 'Enter a system prompt to guide model persona, tone, or output structure...',
+      saveNamePlaceholder: 'Custom preset name',
+      savePreset: 'Save Preset'
+    },
+    sidebar: {
+      newChat: 'New Chat',
+      searchPlaceholder: 'Search session titles or messages...',
+      empty: 'No chat history yet',
+      pinned: 'Pinned',
+      untitled: 'New Conversation',
+      messagesUnit: 'msgs',
+      pin: 'Pin session',
+      unpin: 'Unpin session',
+      localPrivacyNote: 'Sessions and attachments stay locally in your browser and are never stored on the server',
+      historyTitle: 'Chat History'
+    },
+    onboarding: {
+      noKeyTitle: 'Create an API key to start chatting',
+      noKeyDesc: 'The AI Chat Workspace connects directly to the /v1 gateway using your own API key, preserving exact group permissions and billing transparency.',
+      quickCreateKey: 'Quick-Create Chat Key',
+      goToKeys: 'Manage API Keys'
+    },
+    welcome: {
+      title: 'AI Chat & Multimodal Workspace',
+      subtitle: 'Connect directly to models authorized for your API key — streaming reasoning, sandboxed HTML/SVG previews, local Office/PDF parsing, image editing, and .pptx generation.',
+      pillStream: 'SSE Streaming',
+      pillVision: 'Multimodal Vision',
+      pillDocs: 'Word/Excel/PPT/PDF Parsing',
+      pillImage: 'Image Gen & Edits',
+      pillPpt: 'Export .pptx'
+    },
+    starters: {
+      codeTitle: 'Distributed Rate Limiter Design',
+      codePrompt: 'Design a high-concurrency sliding-window rate limiter using Redis + Lua for an API gateway, including atomic script, Go wrapper, and fallback strategy.',
+      artifactTitle: 'Interactive HTML Sandbox Widget',
+      artifactPrompt: 'Build a single-file HTML + CSS + vanilla JS Pomodoro timer and task board with dark mode and an animated SVG progress ring for live preview.',
+      imageTitle: 'Cinematic Architectural Concept',
+      imagePrompt: 'Futuristic floating cloud data center island at dawn, volumetric sunlight piercing glass facades, minimalist architectural photography, 8K detail.',
+      pptTitle: 'Generate Quarterly Architecture Deck',
+      pptPrompt: 'Create an 8-slide presentation on "Enterprise AI Gateway Architecture Upgrade" with cover, agenda, two-column comparison, key metrics, roadmap, and closing.'
+    },
+    message: {
+      resendEdit: 'Save & Regenerate',
+      reasoningTitle: 'Reasoning Process',
+      useAsReference: 'Use as Reference',
+      generating: 'Thinking & generating...',
+      copy: 'Copy',
+      regenerate: 'Regenerate',
+      analyzeAttachment: 'Please analyze and summarize the key points of the attached files and images.'
+    },
+    composer: {
+      overrideImageBanner: 'Single-turn Image Mode: this prompt will call an image model and return to chat afterward',
+      overridePptBanner: 'Single-turn Smart PPT: builds a structured slide deck using your current conversation context',
+      parsingFiles: 'Parsing attachments locally in browser...',
+      attachHint: 'Paste screenshots or drop images, Word (.docx), Excel (.xlsx), PPT (.pptx), PDF, CSV, Markdown, or code files',
+      attach: 'Attach',
+      systemPrompt: 'System Prompt',
+      effortAuto: 'Effort: Auto',
+      effortLow: 'Effort: Low',
+      effortMedium: 'Effort: Medium',
+      effortHigh: 'Effort: High',
+      quickImage: 'Turn Image',
+      quickPpt: 'Summarize to PPT',
+      qualityMedium: 'Standard Quality',
+      qualityHigh: 'High Quality',
+      autoIllustrate: 'Auto AI Visuals',
+      stop: 'Stop',
+      send: 'Send',
+      placeholderChat: 'Ask anything (Enter to send, Shift+Enter for newline, paste images or drop documents)...',
+      placeholderImage: 'Describe the image you want to create, or attach a reference image to edit...',
+      placeholderPpt: 'Describe the presentation topic and slide count, or ask to refine the previous deck...',
+      dropFilesTitle: 'Drop files here to attach images or documents'
+    },
+    ppt: {
+      editSlide: 'Edit Text',
+      doneEdit: 'Done',
+      present: 'Present',
+      exportPptx: 'Download .pptx',
+      subtitlePlaceholder: 'Enter slide subtitle or takeaway...',
+      addBullet: 'Add Bullet',
+      newBullet: 'New key takeaway item',
+      rewriteSlide: 'AI Rewrite Slide',
+      illustrateSlide: 'AI Visual',
+      speakerNotes: 'Speaker Notes',
+      rewritePlaceholder: 'How should AI refine this slide? (e.g., condense to 3 metrics or switch to two-column)...'
+    },
+    preview: {
+      title: 'Live Artifact Preview',
+      sandboxNotice: 'Running inside origin-isolated iframe sandbox',
+      mermaidNotice: 'Mermaid structure & DSL inspector',
+      desktop: 'Desktop',
+      mobile: 'Mobile',
+      lightCanvas: 'Light Canvas',
+      darkCanvas: 'Dark Canvas',
+      copySource: 'Copy Source',
+      download: 'Download',
+      mermaidRelations: 'Parsed Diagram Flow & Edges'
+    }
+  },
+
   // Admin
 }

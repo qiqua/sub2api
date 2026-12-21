@@ -26,10 +26,13 @@
         </div>
       </div>
 
+      <!-- Center: Header Announcement Ticker -->
+      <AnnouncementTicker v-if="user" @open="announcementBell?.openDetail($event)" />
+
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-3">
         <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user" />
+        <AnnouncementBell v-if="user" ref="announcementBell" />
 
         <!-- Docs Link -->
         <a
@@ -257,6 +260,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 useAppStore、useAuthStore、AnnouncementBell、AnnouncementTicker 与 LocaleSwitcher
+ * [OUTPUT]: 渲染应用全局顶栏（页面标题、顶栏轮播公告、铃铛通知、模型广场入口、余额与账户菜单）
+ * [POS]: components/layout 的全局顶部导航壳层组件，由 AppLayout 挂载
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -265,6 +274,7 @@ import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
+import AnnouncementTicker from '@/components/common/AnnouncementTicker.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
@@ -280,6 +290,7 @@ const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
+const announcementBell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)

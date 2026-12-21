@@ -41,6 +41,15 @@
             <Icon name="book" size="md" />
           </a>
           <router-link
+            v-if="showPublicTransitEntry"
+            to="/public/transit"
+            class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            :title="t('publicTransit.nav')"
+          >
+            <Icon name="chart" size="md" />
+            <span class="hidden sm:inline">{{ t('publicTransit.nav') }}</span>
+          </router-link>
+          <router-link
             v-if="showModelPlazaEntry"
             to="/model-plaza"
             class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
@@ -100,6 +109,7 @@
     :is-authenticated="isAuthenticated"
     :dashboard-path="dashboardPath"
     :show-model-plaza-entry="showModelPlazaEntry"
+    :show-public-transit-entry="showPublicTransitEntry"
     :api-base-url="appStore.apiBaseUrl"
     :login-href="isAuthenticated ? dashboardPath : '/login'"
     :is-dark="isDark"
@@ -108,6 +118,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 useAuthStore、useAppStore、YuyuLanding 与 FeatureFlags
+ * [OUTPUT]: 渲染站点公开首页（支持自定义 HTML/iframe、极简首页与默认 YuyuLanding 小明 API 落地页）
+ * [POS]: views 的公开门户入口视图，承载 / 与 /home 路由
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
@@ -131,6 +147,7 @@ const homeContent = computed(() => appStore.cachedPublicSettings?.home_content |
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
+const showPublicTransitEntry = computed(() => isFeatureFlagEnabled(FeatureFlags.publicTransit))
 
 // Check if homeContent is a URL (for iframe display)
 const isHomeContentUrl = computed(() => {

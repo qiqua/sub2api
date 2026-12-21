@@ -1,8 +1,15 @@
+/**
+ * [INPUT]: 依赖 handler.Handlers、鉴权/审计/二次验证/合规中间件及 SettingService
+ * [OUTPUT]: 对外提供 RegisterAdminRoutes 管理后台全量路由树注册能力
+ * [POS]: internal/server/routes 的管理面路由总装配入口，被 server.SetupRouter 调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 // Package routes provides HTTP route registration and handlers.
 package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -434,6 +441,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/batch-delete", h.Admin.Account.BatchDelete)
 		accounts.POST("/batch-clear-error", h.Admin.Account.BatchClearError)
 		accounts.POST("/batch-refresh", h.Admin.Account.BatchRefresh)
+		accounts.POST("/delete-error", h.Admin.Account.DeleteErrorAccounts)
+		accounts.GET("/iq-summary", h.Admin.Account.GetIQSummary)
 		accounts.POST("/health-check-jobs", h.Admin.Account.CreateHealthCheckJob)
 		accounts.GET("/health-check-jobs/:job_id", h.Admin.Account.GetHealthCheckJob)
 		accounts.GET("/health-check-jobs/:job_id/results", h.Admin.Account.ListHealthCheckJobResults)
@@ -803,6 +812,13 @@ func registerPluginRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAut
 }
 
 func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	catalog := admin.Group("/price-catalog")
+	catalog.GET("", h.Admin.Channel.PriceCatalog)
+	catalog.PUT("/source", h.Admin.Channel.ConfigurePriceCatalog)
+	catalog.PUT("/model", h.Admin.Channel.EditPriceCatalog)
+	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
+	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
+
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)
@@ -828,6 +844,15 @@ func registerChannelMonitorRoutes(admin *gin.RouterGroup, h *handler.Handlers, s
 		monitors.DELETE("/:id", h.Admin.ChannelMonitor.Delete)
 		monitors.POST("/:id/run", h.Admin.ChannelMonitor.Run)
 		monitors.GET("/:id/history", h.Admin.ChannelMonitor.History)
+	}
+
+	pelicanHandler := adminhandler.NewPelicanShowcaseHandler("")
+	for _, prefix := range []string{"/pelican-showcase", "/hookai-pelican-showcase"} {
+		pelican := admin.Group(prefix)
+		pelican.GET("", pelicanHandler.List)
+		pelican.GET("/:id/html", pelicanHandler.GetHTML)
+		pelican.POST("/trigger", pelicanHandler.Trigger)
+		pelican.PUT("/settings", pelicanHandler.UpdateSettings)
 	}
 
 	templates := admin.Group("/channel-monitor-templates")

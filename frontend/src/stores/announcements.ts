@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 @/api 的 announcementsAPI 与 @/types 的 UserAnnouncement 类型
+ * [OUTPUT]: 导出 useAnnouncementStore（站内铃铛列表、顶栏轮播列表 headerAnnouncements、弹窗队列与已读同步）
+ * [POS]: stores/announcements 状态中枢，连接 AnnouncementBell、AnnouncementTicker 与管理端 AnnouncementsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { announcementsAPI } from '@/api'
@@ -8,6 +14,7 @@ const THROTTLE_MS = 20 * 60 * 1000 // 20 minutes
 export const useAnnouncementStore = defineStore('announcements', () => {
   // State
   const announcements = ref<UserAnnouncement[]>([])
+  const headerAnnouncements = ref<UserAnnouncement[]>([])
   const loading = ref(false)
   const lastFetchTime = ref(0)
   const popupQueue = ref<UserAnnouncement[]>([])
@@ -23,9 +30,9 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   )
 
   // Actions
-  async function fetchAnnouncements(force = false) {
+  async function fetchAnnouncements(force = false, maxAge = THROTTLE_MS) {
     const now = Date.now()
-    if (!force && lastFetchTime.value > 0 && now - lastFetchTime.value < THROTTLE_MS) {
+    if (!force && lastFetchTime.value > 0 && now - lastFetchTime.value < maxAge) {
       return
     }
 
@@ -37,6 +44,8 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
+      // 顶栏轮播顺序保持按公告 ID 新到旧排列，独立于铃铛未读置顶排序与 20 条显示截断
+      headerAnnouncements.value = all.filter((a) => a.show_in_header).sort((a, b) => b.id - a.id)
       announcements.value = all.slice(0, 20)
       enqueueNewPopups()
     } catch (err: any) {
@@ -92,10 +101,11 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   async function markAsRead(id: number) {
     try {
       await announcementsAPI.markRead(id)
+      const nowIso = new Date().toISOString()
       const ann = announcements.value.find((a) => a.id === id)
-      if (ann) {
-        ann.read_at = new Date().toISOString()
-      }
+      if (ann) ann.read_at = nowIso
+      const headerAnn = headerAnnouncements.value.find((a) => a.id === id)
+      if (headerAnn) headerAnn.read_at = nowIso
       return true
     } catch (err: any) {
       console.error('Failed to mark announcement as read:', err)
@@ -126,6 +136,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   function reset() {
     fetchGeneration++
     announcements.value = []
+    headerAnnouncements.value = []
     lastFetchTime.value = 0
     shownPopupIds = new Set()
     popupQueue.value = []
@@ -136,6 +147,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   return {
     // State
     announcements,
+    headerAnnouncements,
     loading,
     currentPopup,
     // Getters

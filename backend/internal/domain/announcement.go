@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 strings、time 标准库与 infraerrors 业务错误定义
+ * [OUTPUT]: 对外提供 Announcement 领域实体、定向规则语法树及时间有效性判定函数
+ * [POS]: internal/domain 的公告核心模型层，被 service 与 repository 双向引用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package domain
 
 import (
@@ -200,18 +206,19 @@ func (c AnnouncementCondition) validate() error {
 }
 
 type Announcement struct {
-	ID         int64
-	Title      string
-	Content    string
-	Status     string
-	NotifyMode string
-	Targeting  AnnouncementTargeting
-	StartsAt   *time.Time
-	EndsAt     *time.Time
-	CreatedBy  *int64
-	UpdatedBy  *int64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID           int64
+	Title        string
+	Content      string
+	Status       string
+	NotifyMode   string
+	ShowInHeader bool
+	Targeting    AnnouncementTargeting
+	StartsAt     *time.Time
+	EndsAt       *time.Time
+	CreatedBy    *int64
+	UpdatedBy    *int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 func (a *Announcement) IsActiveAt(now time.Time) bool {

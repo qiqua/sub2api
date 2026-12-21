@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 TokenAuthenticator、允许的浏览器 Origin 列表与运营商配置的 MCP 公网资源 URL
+ * [OUTPUT]: 对外提供 Authenticate 与 DispatchAuth 中间件，执行公网 Host 精确白名单与 OAuth 令牌校验
+ * [POS]: internal/managementmcp 的鉴权入口守卫，替代 SDK 默认仅环回 Host 限制以兼容本地反向代理部署
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package managementmcp
 
 import (
@@ -40,6 +46,10 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 		u, err := url.Parse(resource)
 		if err != nil || u.Host == "" {
 			middleware.AbortWithError(c, http.StatusServiceUnavailable, "MCP_OAUTH_NOT_CONFIGURED", "MCP public URL is invalid")
+			return
+		}
+		if !strings.EqualFold(c.Request.Host, u.Host) {
+			middleware.AbortWithError(c, http.StatusForbidden, "MCP_HOST_DENIED", "Host is not allowed for MCP")
 			return
 		}
 		challenge := fmt.Sprintf(`Bearer resource_metadata="%s://%s/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp"`, u.Scheme, u.Host)

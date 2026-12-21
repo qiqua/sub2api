@@ -15,6 +15,7 @@ import canvas from './canvas'
 import canvasLibrary from './canvasLibrary'
 import misc from './misc'
 import consoleReplica from './consoleReplica'
+import publicTransit from './publicTransit'
 import overview from './admin/overview'
 import resources from './admin/resources'
 
@@ -34,4 +35,5 @@ export default {
   },
   ...misc,
   ...consoleReplica,
+  ...publicTransit,
 }
