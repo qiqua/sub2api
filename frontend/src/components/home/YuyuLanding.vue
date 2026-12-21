@@ -28,6 +28,7 @@
           <a href="#models-section" @click="closeMobileMenu">模型与价格</a>
           <a href="#features-section" @click="closeMobileMenu">平台能力</a>
           <a href="#faq-section" @click="closeMobileMenu">常见问题</a>
+          <router-link v-if="showPublicTransitEntry" to="/public/transit" @click="closeMobileMenu">公开资料</router-link>
           <router-link v-if="showModelPlazaEntry" to="/model-plaza" @click="closeMobileMenu">模型广场</router-link>
         </div>
       </nav>
@@ -118,11 +119,17 @@
       <section class="yuyu-cta-section"><div><p class="yuyu-eyebrow">下一步</p><h2>从一把 API Key 开始。</h2><p>创建密钥后，在 SDK 中设置 API 地址、密钥和模型名。</p></div><router-link class="yuyu-primary-button" :to="loginHref">{{ isAuthenticated ? '打开控制台' : '前往登录' }}</router-link></section>
     </main>
 
-    <footer class="yuyu-footer"><div class="yuyu-footer-brand"><img :src="siteLogo || '/xiaoming-logo.svg'" :alt="`${siteName} 标志`" /><div><b>{{ siteName }}</b><p>统一模型接入与用量工作台</p></div></div><nav aria-label="页脚导航"><a href="#integration-section">接入代码</a><a v-if="showModelPlazaEntry" href="#models-section">模型目录</a><a href="#faq-section">常见问题</a><a v-if="effectiveDocsUrl" :href="effectiveDocsUrl" target="_blank" rel="noopener noreferrer">API 文档</a></nav><small>&copy; {{ currentYear }} {{ siteName }}</small></footer>
+    <footer class="yuyu-footer"><div class="yuyu-footer-brand"><img :src="siteLogo || '/xiaoming-logo.svg'" :alt="`${siteName} 标志`" /><div><b>{{ siteName }}</b><p>统一模型接入与用量工作台</p></div></div><nav aria-label="页脚导航"><a href="#integration-section">接入代码</a><router-link v-if="showPublicTransitEntry" to="/public/transit">公开资料</router-link><a v-if="showModelPlazaEntry" href="#models-section">模型目录</a><a href="#faq-section">常见问题</a><a v-if="effectiveDocsUrl" :href="effectiveDocsUrl" target="_blank" rel="noopener noreferrer">API 文档</a></nav><small>&copy; {{ currentYear }} {{ siteName }}</small></footer>
   </div>
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 接收站点名称、Logo、副标题、文档链接、公开资料与模型广场开关等门户属性
+ * [OUTPUT]: 渲染「小明 API」默认公开落地页（含 SDK 接入代码切换、模型目录、语言切换、平台能力与 FAQ）
+ * [POS]: components/home 的默认品牌首页组件，由 HomeView 承载
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -138,6 +145,7 @@ export interface YuyuLandingProps {
   docsUrl?: string
   docUrl?: string
   showModelPlazaEntry?: boolean
+  showPublicTransitEntry?: boolean
   apiBaseUrl?: string
   isDark?: boolean
 }
@@ -153,6 +161,7 @@ const props = withDefaults(defineProps<YuyuLandingProps>(), {
   docsUrl: '',
   docUrl: '',
   showModelPlazaEntry: false,
+  showPublicTransitEntry: false,
   apiBaseUrl: '',
   isDark: undefined,
 })

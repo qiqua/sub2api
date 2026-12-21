@@ -1,6 +1,8 @@
 /**
- * Admin Accounts API endpoints
- * Handles AI platform account management for administrators
+ * [INPUT]: 依赖 ../client 的 apiClient 与 @/types 的账号/配额/探测类型契约
+ * [OUTPUT]: 导出管理端账号 CRUD、多维筛选列表、测智分布汇总、一键异常清理与批量运维 API
+ * [POS]: frontend/src/api/admin 的核心账号网关客户端，供 AccountsView 与相关弹窗消费
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 
 import { apiClient } from '../client'
@@ -48,10 +50,13 @@ export async function list(
   filters?: {
     platform?: string
     type?: string
+    plan_type?: string
     status?: string
     group?: string
     search?: string
     privacy_mode?: string
+    usage_window?: string
+    iq_status?: string
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -69,6 +74,43 @@ export async function list(
     },
     signal: options?.signal
   })
+  return data
+}
+
+// ============================================================================
+// 测智状态汇总与异常号一键清理
+// ============================================================================
+
+export interface AccountIQSummary {
+  total: number
+  normal: number
+  degraded: number
+  error: number
+  unchecked: number
+}
+
+export async function getIQSummary(
+  filters?: {
+    platform?: string
+    type?: string
+    plan_type?: string
+    status?: string
+    group?: string
+    search?: string
+    privacy_mode?: string
+    usage_window?: string
+  },
+  options?: { signal?: AbortSignal }
+): Promise<AccountIQSummary> {
+  const { data } = await apiClient.get<AccountIQSummary>('/admin/accounts/iq-summary', {
+    params: { ...filters },
+    signal: options?.signal
+  })
+  return data
+}
+
+export async function deleteErrorAccounts(): Promise<BatchOperationResult> {
+  const { data } = await apiClient.post<BatchOperationResult>('/admin/accounts/delete-error')
   return data
 }
 
@@ -123,10 +165,13 @@ export async function listWithEtag(
   filters?: {
     platform?: string
     type?: string
+    plan_type?: string
     status?: string
     group?: string
     search?: string
     privacy_mode?: string
+    usage_window?: string
+    iq_status?: string
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -944,9 +989,12 @@ export async function exportData(options?: {
   filters?: {
     platform?: string
     type?: string
+    plan_type?: string
     status?: string
     group?: string
     privacy_mode?: string
+    usage_window?: string
+    iq_status?: string
     search?: string
     sort_by?: string
     sort_order?: 'asc' | 'desc'
@@ -957,12 +1005,15 @@ export async function exportData(options?: {
   if (options?.ids && options.ids.length > 0) {
     params.ids = options.ids.join(',')
   } else if (options?.filters) {
-    const { platform, type, status, group, privacy_mode, search, sort_by, sort_order } = options.filters
+    const { platform, type, plan_type, status, group, privacy_mode, usage_window, iq_status, search, sort_by, sort_order } = options.filters
     if (platform) params.platform = platform
     if (type) params.type = type
+    if (plan_type) params.plan_type = plan_type
     if (status) params.status = status
     if (group) params.group = group
     if (privacy_mode) params.privacy_mode = privacy_mode
+    if (usage_window) params.usage_window = usage_window
+    if (iq_status) params.iq_status = iq_status
     if (search) params.search = search
     if (sort_by) params.sort_by = sort_by
     if (sort_order) params.sort_order = sort_order
@@ -1372,6 +1423,8 @@ export async function refreshOpenCodeGoUsage(id: number): Promise<OpenCodeGoUsag
 export const accountsAPI = {
   list,
   listWithEtag,
+  getIQSummary,
+  deleteErrorAccounts,
   getUpstreamBillingRatesWithEtag,
   getById,
   create,

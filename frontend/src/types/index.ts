@@ -285,6 +285,8 @@ export interface PublicSettings {
   payment_balance_disabled: boolean
   model_plaza_enabled: boolean
   model_plaza_require_auth: boolean
+  public_transit_enabled?: boolean
+  public_transit_page_enabled?: boolean
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
@@ -366,6 +368,7 @@ export interface Announcement {
   content: string
   status: AnnouncementStatus
   notify_mode: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting: AnnouncementTargeting
   starts_at?: string
   ends_at?: string
@@ -380,6 +383,7 @@ export interface UserAnnouncement {
   title: string
   content: string
   notify_mode: AnnouncementNotifyMode
+  show_in_header?: boolean
   starts_at?: string
   ends_at?: string
   read_at?: string
@@ -392,6 +396,7 @@ export interface CreateAnnouncementRequest {
   content: string
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting: AnnouncementTargeting
   starts_at?: number
   ends_at?: number
@@ -402,6 +407,7 @@ export interface UpdateAnnouncementRequest {
   content?: string
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  show_in_header?: boolean
   targeting?: AnnouncementTargeting
   starts_at?: number
   ends_at?: number

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 internal/domain 的状态、角色与平台基础枚举常量
+ * [OUTPUT]: 对外提供服务层状态、角色、平台、系统设置键与默认站点名称常量
+ * [POS]: internal/service 的领域常量字典，供设置、鉴权、网关与计费模块统一引用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -552,6 +558,8 @@ const (
 	// user-facing aggregate view. When false: user endpoint returns an empty list and the
 	// sidebar entry is hidden. Defaults to false (opt-in feature).
 	SettingKeyAvailableChannelsEnabled = "available_channels_enabled"
+	SettingKeyPublicTransitEnabled     = "public_transit_enabled"
+	SettingKeyPublicTransitPageEnabled = "public_transit_page_enabled"
 
 	// SettingKeyScheduledAccountTestsEnabled gates automatic scheduled account tests.
 	// Manual account health checks are not affected. Defaults to false to avoid startup

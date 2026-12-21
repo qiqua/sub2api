@@ -78,10 +78,11 @@
 
       <div
         v-if="adminMonitorTab !== 'legacy'"
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 pr-1"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-6 pb-8 pr-1"
       >
         <V3SettingsPanel v-if="adminMonitorTab === 'v3'" />
         <MonitorSettingsPanel v-else />
+        <PelicanShowcaseCard />
       </div>
 
       <TablePageLayout v-else class="min-h-0 flex-1">
@@ -246,6 +247,7 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import MonitorSettingsPanel from '@/features/channel-monitor-v2/MonitorSettingsPanel.vue'
 import V3SettingsPanel from '@/features/channel-monitor-v3/V3SettingsPanel.vue'
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import { setMonitorMode } from '@/api/channelMonitorV3'
 import { getChannelMonitorMode, isChannelMonitorV1Mode, type ChannelMonitorMode } from '@/utils/featureFlags'
 

@@ -2,16 +2,19 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
+package.json: 前端依赖契约、i18n 完整性测试、ESLint 静态检查、vue-tsc 类型检查与 Vite 构建脚本
 src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边栏折叠宽度契约
-src/router/index.ts: 注册公共页、用户工作台与管理后台路由守卫及简易模式访问控制
-src/stores/: 管理全局应用公开配置、登录会话、管理端设置与新手指引状态
-src/components/home/YuyuLanding.vue: 渲染公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
-src/components/layout/: 提供 AppLayout 单滚动容器骨架、AppSidebar 导航菜单与 AuthLayout 认证外壳
-src/components/admin/account/: 提供账号健康巡检弹窗 AccountHealthCheckModal 与 BPS 代理池面板 BPSPoolPanel
+src/api/: HTTP 接口客户端分层（含 admin/accounts.ts、admin/priceCatalog.ts、publicTransit.ts 等）
+src/router/index.ts: 注册公共页、用户工作台、AI Studio 与管理后台路由守卫及简易模式访问控制
+src/stores/: 管理全局应用公开配置、登录会话、公告状态、管理端设置与新手指引状态
+src/i18n/: 中英双语严格键同构本地化字典（zh/ 与 en/，含 priceCatalog.ts、publicTransit.ts、common.ts、admin/*）
+src/components/home/YuyuLanding.vue: 渲染「小明 API」公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
+src/components/layout/: 提供 AppLayout 单滚动容器骨架、AnnouncementTicker 顶栏轮播、AppSidebar 导航菜单与 AuthLayout 认证外壳
+src/components/admin/account/: 提供智商筛选栏 AccountTableFilters、健康巡检弹窗 AccountHealthCheckModal 与 BPS 代理池面板
 src/components/keys/: 提供 API Key 批量编辑弹窗 BulkEditKeysModal 与并发上限输入校验组件
 src/components/user/UserRequestLogsTable.vue: 渲染用户请求日志明细表、缓存命中率计算与深色模式样式
 src/features/channel-monitor-v3/: 提供渠道监控 V3 状态页、事件弹窗与管理端动态多语言配置面板
 src/features/image-canvas/: 提供无限画布图像工作台、快捷键交互与 Blob 对象 URL 生命周期管理
-src/views/: 承载公共首页、用户端控制台视图与管理端运营视图
+src/views/: 承载公共首页与中转披露页、用户端控制台（含 AI 对话/PPT 工作台与鹈鹕画廊）及管理端运营视图
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

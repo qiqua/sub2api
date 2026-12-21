@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ResponsesResponse / ResponsesStreamEvent 与 ChatCompletionsResponse / ChatCompletionsChunk 类型
+ * [OUTPUT]: 对外提供 Responses 非流式与流式事件转 Chat Completions 的完整转换器
+ * [POS]: internal/pkg/apicompat 的 Responses 出站转 Chat 协议适配层
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package apicompat
 
 import (
@@ -97,6 +103,8 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	if contentText != "" {
 		raw, _ := json.Marshal(contentText)
 		msg.Content = raw
+	} else if refusalText == "" && len(toolCalls) > 0 {
+		msg.Content = json.RawMessage("null")
 	}
 	if reasoningText != "" {
 		msg.ReasoningContent = reasoningText

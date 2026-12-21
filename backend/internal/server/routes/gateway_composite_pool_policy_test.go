@@ -300,7 +300,7 @@ func newCompositePoolPolicyTestRouter(t *testing.T, in poolPolicyRouterInput) (*
 			openAIGateway, concurrencyService, billingCache, &service.APIKeyService{},
 			nil, nil, nil, nil, cfg,
 		),
-		AsyncImage: handler.NewAsyncImageHandler(nil, nil),
+		AsyncImage: handler.NewAsyncImageHandler(nil, nil, nil),
 	}
 
 	router := gin.New()

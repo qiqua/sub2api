@@ -780,6 +780,8 @@ export interface SystemSettings {
   model_plaza_enabled: boolean;
   model_plaza_require_auth: boolean;
   model_plaza_description: string;
+  public_transit_enabled: boolean;
+  public_transit_page_enabled: boolean;
   plugin_management_enabled: boolean;
 
   // Affiliate (邀请返利) feature switch
@@ -1099,7 +1101,9 @@ export interface UpdateSettingsRequest {
   // Model Plaza feature switches + description
   model_plaza_enabled?: boolean;
   model_plaza_require_auth?: boolean;
-  model_plaza_description?: string;
+  model_plaza_description?: boolean | string;
+  public_transit_enabled?: boolean;
+  public_transit_page_enabled?: boolean;
   plugin_management_enabled?: boolean;
 
   // Affiliate (邀请返利) feature switch

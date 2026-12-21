@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService、ConcurrencyService、运行时健康统计与 openai_iq_scheduling 分层规则
+ * [OUTPUT]: 对外提供 OpenAIAccountScheduler 高级加权选号、粘性会话让渡、代理隔离降级与跨组空池回退实现
+ * [POS]: internal/service 的 OpenAI 账号核心调度器，衔接网关入站选号与底层快照/负载层
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -802,6 +808,11 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
+	if !req.PreserveStickyBinding && !req.DisableStickyEscape &&
+		s.service.openAIIQShouldYieldSticky(ctx, account, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.ExcludedIDs, req.RequiredCapability) {
+		slog.Info("openai_iq_sticky_yield", "path", "scheduler_sticky", "sticky_account_id", account.ID, "sticky_iq_status", openAIIQStatus(account), "group_id", derefGroupID(req.GroupID))
+		return nil, true, nil
+	}
 	escapeCfg := s.service.openAIStickyEscapeConfig()
 	if reason, errorRate, ttft, shouldEscape := s.shouldEscapeStickyAccount(accountID, escapeCfg); shouldEscape && !req.DisableStickyEscape {
 		slog.Info("sticky_escape_triggered",
@@ -854,10 +865,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 }
 
 func openAIAccountSchedulingPriority(account *Account) int {
-	if account == nil {
-		return 0
-	}
-	return account.Priority
+	return openAIEffectiveSchedulingPriority(account)
 }
 
 func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(accountID int64, cfg openAIStickyEscapeConfig) (reason string, errorRate float64, ttft float64, shouldEscape bool) {
@@ -920,8 +928,8 @@ func isOpenAIAccountCandidateBetter(left openAIAccountCandidateScore, right open
 	if left.score != right.score {
 		return left.score > right.score
 	}
-	if left.account.Priority != right.account.Priority {
-		return left.account.Priority < right.account.Priority
+	if cmp := compareOpenAIIQScheduleOrder(left.account, right.account); cmp != 0 {
+		return cmp < 0
 	}
 	if left.loadInfo.LoadRate != right.loadInfo.LoadRate {
 		return left.loadInfo.LoadRate < right.loadInfo.LoadRate
@@ -1361,8 +1369,8 @@ func sortOpenAICompactRetryCandidates(pool []openAIAccountCandidateScore) []open
 	ordered := append([]openAIAccountCandidateScore(nil), pool...)
 	sort.SliceStable(ordered, func(i, j int) bool {
 		a, b := ordered[i], ordered[j]
-		if a.account.Priority != b.account.Priority {
-			return a.account.Priority < b.account.Priority
+		if cmp := compareOpenAIIQScheduleOrder(a.account, b.account); cmp != 0 {
+			return cmp < 0
 		}
 		if a.loadInfo.LoadRate != b.loadInfo.LoadRate {
 			return a.loadInfo.LoadRate < b.loadInfo.LoadRate
@@ -2501,7 +2509,7 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForImages(
 // zeroing out capacity. The retry re-runs the exact same selection with the
 // quarantine checks bypassed, so healthy proxies always win the first pass
 // and quarantined ones only serve when nothing else can.
-func (s *OpenAIGatewayService) selectAccountWithScheduler(
+func (s *OpenAIGatewayService) selectAccountWithSchedulerForGroup(
 	ctx context.Context,
 	groupID *int64,
 	previousResponseID string,
@@ -2537,6 +2545,59 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	}
 	s.logOpenAIProxyStreamQuarantineFailOpen(requestedModel, blocked)
 	return s.selectAccountWithSchedulerBySize(withOpenAIProxyStreamQuarantineBypass(ctx), groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+}
+
+func (s *OpenAIGatewayService) selectAccountWithScheduler(
+	ctx context.Context,
+	groupID *int64,
+	previousResponseID string,
+	sessionHash string,
+	requestedModel string,
+	excludedIDs map[int64]struct{},
+	requiredTransport OpenAIUpstreamTransport,
+	requiredCapability OpenAIEndpointCapability,
+	requiredImageCapability OpenAIImagesCapability,
+	requireCompact bool,
+	platform string,
+	previousResponseCanMove bool,
+	useUpstreamTokenCost bool,
+) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
+	selection, decision, err = s.selectAccountWithSchedulerForGroup(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	if err == nil || groupID == nil {
+		return selection, decision, err
+	}
+	if !errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts) {
+		return selection, decision, err
+	}
+	if NormalizeOpenAICompatiblePlatform(platform) != PlatformOpenAI {
+		return selection, decision, err
+	}
+	if requiredImageCapability == OpenAIImagesCapabilityNative {
+		return selection, decision, err
+	}
+	visited := map[int64]struct{}{*groupID: {}}
+	currentID := *groupID
+	for hop := 0; hop < openAIFallbackGroupMaxHops; hop++ {
+		nextID, ok := s.nextOpenAIFallbackGroupID(ctx, currentID, visited)
+		if !ok {
+			break
+		}
+		visited[nextID] = struct{}{}
+		currentID = nextID
+		fallbackGroupID := nextID
+		slog.Warn("openai_empty_pool_fallback",
+			"from_group_id", *groupID,
+			"fallback_group_id", fallbackGroupID,
+			"model", requestedModel)
+		fbSel, fbDec, fbErr := s.selectAccountWithSchedulerForGroup(ctx, &fallbackGroupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+		if fbErr == nil {
+			return fbSel, fbDec, nil
+		}
+		if !errors.Is(fbErr, ErrNoAvailableAccounts) && !errors.Is(fbErr, ErrNoAvailableCompactAccounts) {
+			return fbSel, fbDec, fbErr
+		}
+	}
+	return selection, decision, err
 }
 
 // selectAccountWithSchedulerBySize runs selectAccountWithSchedulerOnce once per

@@ -170,6 +170,7 @@ export default {
   // Navigation
   nav: {
     dashboard: '仪表盘',
+    aiChat: '在线对话',
     announcements: '公告',
     apiKeys: 'API 密钥',
     imageWorkbench: '无限画布',
@@ -220,6 +221,7 @@ export default {
     paymentPlans: '订阅套餐',
     channelManagement: '渠道管理',
     channelPricing: '渠道定价',
+    priceCatalog: '全局模型价卡',
     channelMonitor: '渠道监控',
     channelStatus: '渠道状态',
     riskControl: '风控中心',

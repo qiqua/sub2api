@@ -11,6 +11,7 @@
         @navigate="load"
         @open-incidents="showIncidents = true"
       />
+      <PelicanShowcaseCard class="mt-6" />
     </div>
     <IncidentsDialog :show="showIncidents" :admin="false" @close="showIncidents = false" />
   </AppLayout>
@@ -22,6 +23,7 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import StatusPage from '@/features/channel-monitor-v3/StatusPage.vue'
 import IncidentsDialog from '@/features/channel-monitor-v3/IncidentsDialog.vue'
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import { getStatus, type MonitorV3StatusPage } from '@/api/channelMonitorV3'
 import { extractApiErrorMessage } from '@/utils/apiError'
 

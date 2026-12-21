@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 encoding/json 与内部原始 JSON 字节裁剪工具
+ * [OUTPUT]: 对外提供 Chat、Responses 与 Anthropic 结构化输出格式（json_schema）互转函数
+ * [POS]: internal/pkg/apicompat 的结构化输出格式转换层，确保仅严格 schema 进入 Claude output_config.format
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package apicompat
 
 import "encoding/json"
@@ -71,6 +77,33 @@ func responsesTextFormatToChatResponseFormat(raw json.RawMessage) json.RawMessag
 	})
 	if err != nil {
 		return raw
+	}
+	return out
+}
+
+// responsesTextFormatToAnthropicOutputFormat 将严格模式的 Responses json_schema 转换为 Anthropic output_config.format。
+func responsesTextFormatToAnthropicOutputFormat(raw json.RawMessage) json.RawMessage {
+	raw = normalizedRawJSON(raw)
+	if len(raw) == 0 {
+		return nil
+	}
+	obj, ok := rawJSONObject(raw)
+	if !ok || rawString(obj["type"]) != "json_schema" {
+		return nil
+	}
+	if strict, present := obj["strict"]; present && string(bytesTrimSpace(strict)) != "true" {
+		return nil
+	}
+	schema := normalizedRawJSON(obj["schema"])
+	if _, isObject := rawJSONObject(schema); !isObject {
+		return nil
+	}
+	out, err := json.Marshal(map[string]json.RawMessage{
+		"type":   rawJSONString("json_schema"),
+		"schema": schema,
+	})
+	if err != nil {
+		return nil
 	}
 	return out
 }

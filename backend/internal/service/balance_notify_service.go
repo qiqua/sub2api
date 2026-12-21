@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 EmailService、SettingService、UserRepository 与缓存去重键，读取余额与订阅配额消耗快照
+ * [OUTPUT]: 对外提供 BalanceNotifyService，异步触发用户低余额与订阅日/周/总额度阈值告警邮件
+ * [POS]: internal/service 的计费后置告警模块，由计费落库链路异步调用且不阻塞网关主路径
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (

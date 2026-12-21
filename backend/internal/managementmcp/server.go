@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 modelcontextprotocol/go-sdk/mcp 与进程内私有管理路由分发器
+ * [OUTPUT]: 对外提供 NewHandler 无状态 Streamable HTTP MCP 传输处理器
+ * [POS]: internal/managementmcp 的协议传输核心，配合 auth.go 的公网 Host 守卫安全关闭 SDK 仅环回限制
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package managementmcp
 
 import (
@@ -59,7 +65,7 @@ func NewHandler(dispatcher http.Handler, allowedOrigins []string) http.Handler {
 			return nil
 		}
 		return servers[serverKey(identity.principal.Scope, identity.principal.ReadOnly)]
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, CrossOriginProtection: crossOriginProtection(allowedOrigins)})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, CrossOriginProtection: crossOriginProtection(allowedOrigins)})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {

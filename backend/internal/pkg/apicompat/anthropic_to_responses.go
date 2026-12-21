@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AnthropicRequest 模型与 internal/pkg/openai 模型标识判定工具
+ * [OUTPUT]: 对外提供 AnthropicToResponses 请求转换能力，保留 GPT-5.6 / GPT-6.x 原生 max 推理档位
+ * [POS]: internal/pkg/apicompat 的 Anthropic 入站转 Responses 转换器
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package apicompat
 
 import (
@@ -82,7 +88,14 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 
 	// An explicit thinking disable takes precedence over output_config.effort.
 	effort := anthropicReasoningEffort(req)
-	if (openai.GPT63ModelID(req.Model) != "" || openai.GPT62ModelID(req.Model) != "" || openai.IsGPT61SolModelSpelling(req.Model) || openai.IsGPT61TerraModelSpelling(req.Model)) && req.OutputConfig != nil && req.OutputConfig.Effort == "max" && effort != "none" {
+	normalizedModel := strings.ToLower(strings.TrimSpace(req.Model))
+	isMaxCapableGPT := openai.GPT63ModelID(req.Model) != "" ||
+		openai.GPT62ModelID(req.Model) != "" ||
+		openai.IsGPT61SolModelSpelling(req.Model) ||
+		openai.IsGPT61TerraModelSpelling(req.Model) ||
+		normalizedModel == "gpt-5.6" ||
+		strings.HasPrefix(normalizedModel, "gpt-5.6-")
+	if isMaxCapableGPT && req.OutputConfig != nil && req.OutputConfig.Effort == "max" && effort != "none" {
 		effort = "max"
 	}
 	out.Reasoning = &ResponsesReasoning{

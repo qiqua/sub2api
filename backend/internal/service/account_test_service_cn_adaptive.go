@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AccountTestService、claude/openai 协议包与账号自定义 BaseURL/凭证配置
+ * [OUTPUT]: 对外提供国产自适应多协议账号（智谱/DeepSeek/Kimi/Ollama Cloud）各原生端点的连通性探测方法
+ * [POS]: internal/service 中 account_test_service.go 的国产与自建中继协议探测扩展模块
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (

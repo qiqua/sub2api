@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 coder/websocket、HTTP 代理拨号器与上游认证头构造器
+ * [OUTPUT]: 对外提供 OpenAI Responses WebSocket 上游连接池、握手错误采样与帧读写客户端封装
+ * [POS]: internal/service 的 OpenAI WebSocket 上游传输层，供双向流式代理与预热器复用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (

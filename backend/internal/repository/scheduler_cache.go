@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 go-redis/v9、service.Account 模型与 Lua 原子版本控制脚本
+ * [OUTPUT]: 对外提供 SchedulerCache Redis 快照读写、账号精简投影过滤与修订号同步能力
+ * [POS]: internal/repository 的高频调度缓存投影层，确保智商巡检与套餐标签进入选号热路径快照
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package repository
 
 import (
@@ -1645,7 +1651,7 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 	}
 	// Candidate-list admission evaluates the account override before hydrating
 	// the full account. Dropping it silently falls back to the platform threshold.
-	keys := []string{"model_mapping", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold",
+	keys := []string{"model_mapping", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "chatgpt_plan_type", "account_scheduling_threshold",
 		// OpenAI OAuth video_read 候选过滤按 SupportsOpenAIEndpointCapability 校验
 		// GetChatGPTAccountID() 非空；缺失 chatgpt_account_id 会导致快照态下全部直连
 		// OAuth 账号在选号阶段被判 capability_mismatch，表现为 /v1/files 成功但 /v1/responses 503。
@@ -1771,6 +1777,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		service.GrokMediaEligibleExtraKey,
 		"grok_billing_snapshot",
 		"grok_usage_snapshot",
+		service.AccountExtraHookAIIQCheckKey,
 	}
 	filtered := make(map[string]any)
 	for _, key := range keys {

@@ -11,6 +11,8 @@ import canvasLibrary from './canvasLibrary'
 import admin from './admin'
 import misc from './misc'
 import consoleReplica from './consoleReplica'
+import priceCatalog from './priceCatalog'
+import publicTransit from './publicTransit'
 
 export default {
   adminAccessKeys,
@@ -26,4 +28,6 @@ export default {
   admin,
   ...misc,
   ...consoleReplica,
+  priceCatalog,
+  ...publicTransit,
 }

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OpenAIGatewayService 上下文、HTTPUpstream 响应流与 SSE 分界扫描器
+ * [OUTPUT]: 对外提供 /v1/responses 流式与非流式透传转发、首字超时切号、下游心跳与终端错误归一能力
+ * [POS]: internal/service 的 OpenAI Responses 原生透传执行层，与 openai_gateway_forward.go 协同工作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 // 本文件承载 /v1/responses 透传转发及其流式、非流式响应与错误处理。
@@ -2233,7 +2239,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 			"message": message,
 		},
 	})
-	retryableOnSameAccount := openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account, headers, payload, message)
+	retryableOnSameAccount := !shouldDisable && openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account, headers, payload, message)
 	// 流终止事件承载在 HTTP 200 内，外层响应头描述的是成功流状态，而不是语义上的
 	// 429 事件。仅在配额分类时忽略这些头；故障转移错误仍保留它们，使 Retry-After
 	// 和请求 ID 能继续传递给后续处理。
@@ -2397,6 +2403,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	responseID := ""
 	ttftMode := s.openAITTFTMode(ctx)
 	clientDisconnected := false
+	clientOutputStarted := false
 	sawDone := false
 	sawTerminalEvent := false
 	sawFailedEvent := false
@@ -2406,7 +2413,6 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 	semanticOutputSeen := false
 	capacityFailoverSuppressedLogged := false
 	failedMessage := ""
-	clientOutputStarted := false
 	firstOutputEventInProgress := false
 	codexFailureTerminal := account != nil && account.Platform == PlatformOpenAI
 	failureDelivered := false

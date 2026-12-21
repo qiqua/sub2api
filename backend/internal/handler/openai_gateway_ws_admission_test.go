@@ -72,8 +72,9 @@ func TestResponsesWebSocketOriginallyUnlimitedKeyHonorsNewLimit(t *testing.T) {
 
 func TestResponsesWebSocketFailedUserSlotReleasesKey(t *testing.T) {
 	previousWait := openAIWSUserSlotWait
-	openAIWSUserSlotWait = 200 * time.Millisecond
+	openAIWSUserSlotWait = 100 * time.Millisecond
 	t.Cleanup(func() { openAIWSUserSlotWait = previousWait })
+
 	tc, repo := wsAdmissionCase(t, 1)
 	held, err := tc.concurrency.AcquireUserSlot(context.Background(), repo.apiKey.UserID, 1)
 	require.NoError(t, err)

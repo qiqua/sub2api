@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 strings 与 unicode 标准库及 ModelIDReverseOverrides 模型别名映射
+ * [OUTPUT]: 对外提供 EffortLevelsForModel、RejectsManualThinkingBudget 与 Claude 5.x 型号判定函数
+ * [POS]: internal/pkg/claude 的推理档位目录层，供 apicompat 与网关采样校验复用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package claude
 
 import (
@@ -40,6 +46,34 @@ func EffortLevelsForModel(model string) []string {
 		}
 	}
 	return nil
+}
+
+// manualThinkingBudgetRemoved 罗列拒绝 thinking.type=enabled + budget_tokens 的模型家族。
+var manualThinkingBudgetRemoved = []string{
+	"claude-mythos-5",
+	"claude-fable-5",
+	"claude-sonnet-5",
+	"claude-opus-5",
+	"claude-opus-4-8",
+	"claude-opus-4-7",
+	"claude-haiku-5-5",
+}
+
+// RejectsManualThinkingBudget 判断目标 Claude 模型是否拒绝手动 thinking.budget_tokens（需改用 adaptive）。
+func RejectsManualThinkingBudget(model string) bool {
+	id := normalizeEffortModelID(model)
+	if base, date, ok := strings.Cut(id, "@"); ok && len(date) == 8 && strings.Trim(date, "0123456789") == "" {
+		id = base
+	}
+	if id == "claude-opus-4.7" || id == "claude-opus-4.8" {
+		return true
+	}
+	for _, family := range manualThinkingBudgetRemoved {
+		if id == family || strings.HasPrefix(id, family+"-") {
+			return true
+		}
+	}
+	return false
 }
 
 // IsOpus55 identifies the fixed Opus 5.5 ID after provider/local suffix normalization.

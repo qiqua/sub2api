@@ -170,6 +170,7 @@ export default {
   // Navigation
   nav: {
     dashboard: 'Dashboard',
+    aiChat: 'AI Chat',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
     imageWorkbench: 'Infinite Canvas',
@@ -220,6 +221,7 @@ export default {
     paymentPlans: 'Plans',
     channelManagement: 'Channels',
     channelPricing: 'Channel Pricing',
+    priceCatalog: 'Global Model Prices',
     channelMonitor: 'Channel Monitor',
     channelStatus: 'Channel Status',
     riskControl: 'Risk Control',

@@ -8,6 +8,12 @@
 //   - 对于复杂查询（如批量更新、聚合统计）使用原生 SQL
 //   - 提供统一的错误翻译机制，将数据库错误转换为业务错误
 //   - 支持软删除，所有查询自动过滤已删除记录
+/**
+ * [INPUT]: 依赖 Ent Client、原生 SQL 执行器与 SchedulerCache 同步接口
+ * [OUTPUT]: 对外提供 AccountRepository 持久化实现，支持多状态筛选、上下文扩展过滤与调度 outbox 投递
+ * [POS]: internal/repository 的账号主仓储实现，与 account_repo_iq_filter.go 协同提供账号查询与聚合能力
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package repository
 
 import (
@@ -1100,7 +1106,11 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 		}
 	}
 	if search != "" {
-		q = q.Where(dbaccount.NameContainsFold(search))
+		if id, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(search), "#"), 10, 64); err == nil && id > 0 {
+			q = q.Where(dbaccount.Or(dbaccount.IDEQ(id), dbaccount.NameContainsFold(search), dbaccount.NotesContainsFold(search)))
+		} else {
+			q = q.Where(dbaccount.Or(dbaccount.NameContainsFold(search), dbaccount.NotesContainsFold(search)))
+		}
 	}
 	if groupID == service.AccountListGroupUngrouped {
 		q = q.Where(dbaccount.Not(dbaccount.HasAccountGroups()))
@@ -1126,7 +1136,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 }
 
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, *pagination.PaginationResult, error) {
-	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	q := applyAccountContextFilters(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode))
 	// Clone before Count so interceptor-appended predicates (SoftDeleteMixin's
 	// deleted_at IS NULL) don't accumulate on the shared builder and pollute the
 	// subsequent list query. Same pattern used in group_repo/promo_code_repo/user_repo
@@ -1156,7 +1166,7 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 }
 
 func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
-	accounts, err := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode).All(ctx)
+	accounts, err := applyAccountContextFilters(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1214,6 +1224,10 @@ func accountListOrder(params pagination.PaginationParams) []func(*entsql.Selecto
 			s.OrderExpr(entsql.Expr(expression + " " + direction + " NULLS LAST"))
 			s.OrderBy(tieOrder(s.C(dbaccount.FieldID)))
 		}}
+	}
+
+	if sortBy == "codex_5h_used_percent" || sortBy == "codex_7d_used_percent" {
+		return accountCodexUsageOrder(sortBy, sortOrder)
 	}
 
 	field := dbaccount.FieldName

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ChannelMonitorService、SettingService 与 channel_monitor_visibility 可见性判定器
+ * [OUTPUT]: 对外提供 ChannelMonitorUserHandler 的用户端列表（List）与详情（GetStatus）只读接口
+ * [POS]: internal/handler 的用户侧监控状态入口，负责配额脱敏与管理员私有监控项过滤
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package handler
 
 import (
@@ -168,8 +174,12 @@ func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
 		return
 	}
 	includeQuota := h.quotaVisible(c)
+	isAdmin := isChannelMonitorAdminRequest(c)
 	items := make([]channelMonitorUserListItem, 0, len(views))
 	for _, v := range views {
+		if !isAdmin && isAdminOnlyChannelMonitor(v.Name, v.GroupName) {
+			continue
+		}
 		items = append(items, userMonitorViewToItem(v, includeQuota))
 	}
 	response.Success(c, gin.H{"items": items})
@@ -189,6 +199,10 @@ func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
 	detail, err := h.monitorService.GetUserDetail(c.Request.Context(), id)
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if !isChannelMonitorAdminRequest(c) && isAdminOnlyChannelMonitor(detail.Name, detail.GroupName) {
+		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
 		return
 	}
 	response.Success(c, userMonitorDetailToResponse(detail))

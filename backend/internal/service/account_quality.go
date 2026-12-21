@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AccountQualityRepository、AccountRepository 与系统配置，管理巡检题库与并发租约状态
+ * [OUTPUT]: 对外提供 AccountQualityService、AccountQualityConfig 及轮次认领、结果落库与取消安全收尾能力
+ * [POS]: internal/service 的账号智商巡检核心领域层，驱动上游探测结论向账号标签与调度状态收敛
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -226,9 +232,7 @@ func (s *ScheduledTestService) runQuality(ctx context.Context, p *ScheduledTestP
 	if probeCtx.Err() != nil {
 		// Cancellation is evidence of neither correctness nor failure. Never submit a late action.
 		round.Verdict = "unknown"
-		var finishCancel context.CancelFunc
-		finishCtx, finishCancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer finishCancel()
+		finishCtx = context.WithoutCancel(ctx)
 	}
 	if err := store.FinishQuality(finishCtx, run, round); err != nil {
 		return nil, err
