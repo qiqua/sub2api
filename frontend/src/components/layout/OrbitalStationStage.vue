@@ -25,7 +25,7 @@
           class="orbital-shot"
           :class="{ selected: idx === activeSceneIndex }"
           :data-scene="scene.key"
-          :aria-hidden="String(idx !== activeSceneIndex)"
+          :aria-hidden="idx !== activeSceneIndex ? 'true' : 'false'"
         >
           <div
             class="orbital-shot-art"
@@ -94,7 +94,7 @@
             :data-scene-key="scene.key"
             :aria-label="isZh ? scene.zhTitle : scene.enTitle"
             :title="isZh ? scene.zhTitle : scene.enTitle"
-            :aria-pressed="String(idx === activeSceneIndex)"
+            :aria-pressed="idx === activeSceneIndex ? 'true' : 'false'"
             @click="emit('select-scene', idx)"
           >
             <span

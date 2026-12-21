@@ -31,7 +31,7 @@
           type="button"
           class="orbital-utility"
           data-testid="orbital-hud-toggle"
-          :aria-pressed="String(hudEnabled)"
+          :aria-pressed="hudEnabled ? 'true' : 'false'"
           :title="hudLabel"
           :aria-label="hudLabel"
           @click="hudEnabled = !hudEnabled"
@@ -48,7 +48,7 @@
           type="button"
           class="orbital-utility"
           data-testid="orbital-motion-toggle"
-          :aria-pressed="String(isPaused)"
+          :aria-pressed="isPaused ? 'true' : 'false'"
           :title="motionLabel"
           :aria-label="motionLabel"
           @click="isPaused = !isPaused"
@@ -67,7 +67,7 @@
           class="orbital-utility"
           data-testid="orbital-immersive-toggle"
           aria-controls="orbital-access-panel"
-          :aria-pressed="String(isImmersive)"
+          :aria-pressed="isImmersive ? 'true' : 'false'"
           :title="immersiveLabel"
           :aria-label="immersiveLabel"
           @click="toggleImmersive"
@@ -104,7 +104,7 @@
     <section
       id="orbital-access-panel"
       class="orbital-access"
-      :aria-hidden="String(isImmersive)"
+      :aria-hidden="isImmersive ? 'true' : 'false'"
     >
       <div class="orbital-card-eyebrow">
         <i></i>
