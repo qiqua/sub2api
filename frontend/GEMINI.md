@@ -11,7 +11,7 @@ src/router/index.ts: 注册公共页、用户工作台、AI Studio 与管理后�
 src/composables/useLazyModalMount.ts: 提供弹窗与低频抽屉的粘性首次挂载状态管理，避免未打开重组件首屏实例化
 src/stores/: 管理全局应用公开配置、登录会话、公告状态、管理端设置与新手指引状态
 src/components/home/YuyuLanding.vue: 渲染「小明 API」公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
-src/components/layout/: 提供 AppLayout 单滚动容器骨架、AnnouncementTicker 顶栏轮播、AppSidebar 导航菜单与 AuthLayout 认证外壳
+src/components/layout/: 提供 AppLayout 单滚动容器骨架、AppSidebar 导航菜单以及融合写实空间站动态背景与光学遥测的 AuthLayout 认证外壳（详见 components/layout/GEMINI.md）
 src/components/admin/account/: 提供智商筛选栏 AccountTableFilters、健康巡检弹窗 AccountHealthCheckModal 与 BPS 代理池面板
 src/components/keys/: 提供 API Key 批量编辑弹窗 BulkEditKeysModal 与并发上限输入校验组件
 src/components/user/UserRequestLogsTable.vue: 渲染用户请求日志明细表、缓存命中率计算与深色模式样式
