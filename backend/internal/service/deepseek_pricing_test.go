@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -267,13 +268,21 @@ func TestLegacyCalculateCostAndEstimateApplyDeepseekPeakMultiplier(t *testing.T)
 	bs := newTestBillingService()
 	tokens := UsageTokens{InputTokens: 1_000_000}
 	base := float64(tokens.InputTokens) * deepseekFlashOffPeakInputPrice
-	want := base * deepseekPeakMultiplierAt(time.Now())
+	before := timezone.Now()
 	cost, err := bs.CalculateCost("deepseek-v4-flash", tokens, 1)
 	require.NoError(t, err)
-	require.InDelta(t, want, cost.ActualCost, 1e-10)
 	estimate, err := bs.GetEstimatedCost("deepseek-v4-flash", tokens.InputTokens, 0)
+	after := timezone.Now()
 	require.NoError(t, err)
-	require.InDelta(t, want, estimate, 1e-10)
+	wantBefore := base * deepseekPeakMultiplierAt(before)
+	wantAfter := base * deepseekPeakMultiplierAt(after)
+	if wantBefore == wantAfter {
+		require.InDelta(t, wantBefore, cost.ActualCost, 1e-10)
+		require.InDelta(t, wantBefore, estimate, 1e-10)
+	} else {
+		require.True(t, math.Abs(cost.ActualCost-wantBefore) <= 1e-10 || math.Abs(cost.ActualCost-wantAfter) <= 1e-10)
+		require.True(t, math.Abs(estimate-wantBefore) <= 1e-10 || math.Abs(estimate-wantAfter) <= 1e-10)
+	}
 	custom := applyDeepSeekPeakPricing("deepseek-v4-flash", &ModelPricing{InputPricePerToken: 5e-6, priceOverrides: tokenPriceOverrides{input: true}}, time.Date(2026, 11, 23, 2, 0, 0, 0, time.UTC))
 	require.InDelta(t, 5e-6, custom.InputPricePerToken, 1e-15)
 }
@@ -648,10 +657,23 @@ func TestDeepseekOverrideFileTokenPrices(t *testing.T) {
 			require.InDelta(t, tc.offPeak.input, pricing.InputPricePerToken, 1e-15)
 			require.InDelta(t, tc.offPeak.output, pricing.OutputPricePerToken, 1e-15)
 			require.InDelta(t, tc.offPeak.cacheRead, pricing.CacheReadPricePerToken, 1e-15)
+			before := timezone.Now()
 			estimate, err := billing.CalculateCost(tc.model, tokens, 1)
+			after := timezone.Now()
 			require.NoError(t, err)
-			want := 1000*tc.offPeak.input + 500*tc.offPeak.output + 2000*tc.offPeak.cacheRead
-			require.InDelta(t, want, estimate.TotalCost, 1e-12)
+			wantFor := func(at time.Time) float64 {
+				slot := tc.offPeak
+				if deepseekPeakMultiplierAt(at) > 1 {
+					slot = tc.peak
+				}
+				return 1000*slot.input + 500*slot.output + 2000*slot.cacheRead
+			}
+			wantBefore, wantAfter := wantFor(before), wantFor(after)
+			if wantBefore == wantAfter {
+				require.InDelta(t, wantBefore, estimate.TotalCost, 1e-12)
+			} else {
+				require.True(t, math.Abs(estimate.TotalCost-wantBefore) <= 1e-12 || math.Abs(estimate.TotalCost-wantAfter) <= 1e-12)
+			}
 		})
 	}
 }

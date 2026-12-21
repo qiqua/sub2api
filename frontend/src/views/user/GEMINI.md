@@ -2,7 +2,7 @@
 > L2 | Parent: /frontend/src/views/GEMINI.md
 
 成员清单（核心定制与融合模块）
-ChatView.vue: 用户端 AI Studio 主页面，承载多模态对话、图像生成与原生 PPT 生成工作台
+ChatView.vue: 用户端 AI Studio 主页面，承载多模态对话、生图与 PPT 工作台，按需异步拆分预设栏、沙箱预览与文件解析器
 KeysView.vue: 用户端 API 密钥管理页面，支持一键导入 CC Switch 及配额与限额配置
 DashboardView.vue: 用户端数据概览仪表盘，展示余额、订阅消耗趋势与快捷引导
 ChannelStatusView.vue: 用户端渠道监控状态入口页，按可见性策略展示公开探针实时状态

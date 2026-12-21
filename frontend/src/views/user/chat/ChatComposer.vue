@@ -241,8 +241,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { ACCEPTED_FILE_EXTENSIONS, formatFileSize, isImageAttachment } from './fileParser'
 import {
+  ACCEPTED_FILE_EXTENSIONS,
+  formatFileSize,
+  isImageAttachment,
   PPT_THEMES,
   type ChatAttachment,
   type ChatMode,

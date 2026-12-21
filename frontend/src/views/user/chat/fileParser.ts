@@ -1,61 +1,19 @@
 /**
- * [INPUT]: 依赖已安装的 xlsx 与浏览器原生 FileReader / DecompressionStream API
+ * [INPUT]: 按需异步加载 xlsx（仅解析表格文件时），依赖浏览器原生 FileReader / DecompressionStream API
  * [OUTPUT]: 导出本地多模态附件解析器（图片、Excel .xlsx/.xls、Word .docx、PPT .pptx、PDF 文本流与代码文本）及会话 Markdown 导出
- * [POS]: views/user/chat 的浏览器端附件解析层，零额外 npm 包依赖
+ * [POS]: views/user/chat 的浏览器端附件解析层，避免首屏静态拉取大型电子表格解析库
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import * as XLSX from 'xlsx'
-import type { ChatAttachment, ChatSession } from './types'
+import {
+  ACCEPTED_FILE_EXTENSIONS,
+  formatFileAttachmentsForPrompt,
+  formatFileSize,
+  isImageAttachment,
+  type ChatAttachment,
+  type ChatSession
+} from './types'
 
-export const ACCEPTED_FILE_EXTENSIONS = [
-  'image/*',
-  '.pdf',
-  '.docx',
-  '.pptx',
-  '.xlsx',
-  '.xls',
-  '.csv',
-  '.txt',
-  '.md',
-  '.markdown',
-  '.json',
-  '.yaml',
-  '.yml',
-  '.xml',
-  '.html',
-  '.htm',
-  '.svg',
-  '.css',
-  '.scss',
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.ts',
-  '.tsx',
-  '.jsx',
-  '.vue',
-  '.py',
-  '.go',
-  '.rs',
-  '.java',
-  '.kt',
-  '.swift',
-  '.c',
-  '.cpp',
-  '.h',
-  '.hpp',
-  '.cs',
-  '.php',
-  '.rb',
-  '.sh',
-  '.zsh',
-  '.sql',
-  '.toml',
-  '.ini',
-  '.conf',
-  '.env',
-  '.log'
-].join(',')
+export { ACCEPTED_FILE_EXTENSIONS, formatFileAttachmentsForPrompt, formatFileSize, isImageAttachment }
 
 const MAX_TEXT_CHARS = 60_000
 
@@ -83,13 +41,6 @@ function clampText(raw: string): { text: string; truncated: boolean } {
     text: cleaned.slice(0, MAX_TEXT_CHARS) + `\n\n[... 内容过长，已自动截取前 ${MAX_TEXT_CHARS.toLocaleString()} 字符 ...]`,
     truncated: true
   }
-}
-
-export function formatFileSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function readAsDataUrl(file: File): Promise<string> {
@@ -229,6 +180,7 @@ async function parsePptxFile(file: File): Promise<{ text: string; pageCount: num
 // ============================================================================
 
 async function parseExcelFile(file: File): Promise<{ text: string; sheetCount: number; truncated: boolean }> {
+  const XLSX = await import('xlsx')
   const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
   const sheetNames = workbook.SheetNames || []
   const sections: string[] = []
@@ -362,27 +314,6 @@ export async function parseAttachmentFile(
   }
 
   throw new Error(`暂不支持该文件格式：${file.name}（支持图片、Word .docx、PPT .pptx、Excel .xlsx/.xls、PDF、CSV、Markdown 及代码文件）`)
-}
-
-export function isImageAttachment(att: ChatAttachment): boolean {
-  if (att.kind) return att.kind === 'image'
-  return Boolean(att.dataUrl && att.mimeType.startsWith('image/'))
-}
-
-export function formatFileAttachmentsForPrompt(attachments?: ChatAttachment[]): string {
-  if (!attachments?.length) return ''
-  const docs = attachments.filter((a) => !isImageAttachment(a) && a.textContent)
-  if (!docs.length) return ''
-  return docs
-    .map((d) => {
-      const meta: string[] = []
-      if (d.pageCount) meta.push(`${d.pageCount} 页`)
-      if (d.sheetCount) meta.push(`${d.sheetCount} 个工作表`)
-      if (d.truncated) meta.push('已截取前段')
-      const header = meta.length ? `${d.name} (${meta.join(', ')})` : d.name
-      return `<attached_file name="${header}">\n${d.textContent}\n</attached_file>`
-    })
-    .join('\n\n')
 }
 
 export function sessionToMarkdown(session: ChatSession): string {

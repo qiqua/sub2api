@@ -1,24 +1,25 @@
 /**
- * [INPUT]: 依赖 ./types 与 ./fileParser，使用用户选定 API Key 直连当前站点 /v1 网关端点
+ * [INPUT]: 依赖 ./types 契约与附件元数据格式化辅助函数，使用用户选定 API Key 直连当前站点 /v1 网关端点
  * [OUTPUT]: 导出权限作用域模型加载、SSE 流式对话、文生图/改图与结构化 PPT 生成/单页重写/单页配图 API
  * [POS]: views/user/chat 的网关协议通信层，严格遵守用户密钥分组权限与计费链路
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import type {
-  AllowedModelsResult,
-  ChatAttachment,
-  ChatMessage,
-  ChatMessageUsage,
-  EffortLevel,
-  GeneratedImageItem,
-  ImageQuality,
-  ImageSize,
-  PptDeck,
-  PptSlide,
-  PptSlideLayout,
-  PptThemeId
+import {
+  formatFileAttachmentsForPrompt,
+  isImageAttachment,
+  type AllowedModelsResult,
+  type ChatAttachment,
+  type ChatMessage,
+  type ChatMessageUsage,
+  type EffortLevel,
+  type GeneratedImageItem,
+  type ImageQuality,
+  type ImageSize,
+  type PptDeck,
+  type PptSlide,
+  type PptSlideLayout,
+  type PptThemeId
 } from './types'
-import { formatFileAttachmentsForPrompt, isImageAttachment } from './fileParser'
 
 const IMAGE_MODEL_RE = /^(gpt-image-|grok-imagine|banana|gemini-.*-image|dall-e-|flux-)/i
 

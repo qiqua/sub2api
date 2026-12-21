@@ -1159,6 +1159,24 @@ router.afterEach((to) => {
   routePrefetch.triggerPrefetch(to)
 })
 
+if (typeof i18nModule.onLocaleChanged === 'function') {
+  i18nModule.onLocaleChanged(() => {
+    try {
+      const route = router.currentRoute.value
+      const appStore = useAppStore()
+      const authStore = useAuthStore()
+      const adminSettingsStore = useAdminSettingsStore()
+      const customMenuItems = [
+        ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
+        ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
+      ]
+      document.title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems)
+    } catch {
+      // Pinia may not be active in isolated router unit tests.
+    }
+  })
+}
+
 /**
  * Navigation guard: Error handling
  * Handles dynamic import failures caused by deployment updates

@@ -2,8 +2,8 @@ package handler
 
 /**
  * [INPUT]: 依赖 internal/pkg/typesafe 信封校验器、APIKeyAutoRouter、Composite 平台守卫与 GatewayService
- * [OUTPUT]: 对外提供 GatewayHandler.SystemOne 处理器与 rejectSystemOneOnlyPlatform 协议隔离守卫
- * [POS]: 位于 handler 层 TypeSafe 原生协议入口，支持自动路由与渠道/合成模型别名归一至 jev-latest 后安全转发计费
+ * [OUTPUT]: 对外提供 GatewayHandler.SystemOne 处理器、systemOneGroupAllowed 与 rejectSystemOneOnlyPlatform 守卫
+ * [POS]: 位于 handler 层原生 System One 协议入口，兼容 TypeSafe 与 Ollama Cloud 平台并支持自动路由与渠道/合成别名改写
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 
@@ -26,7 +26,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const systemOneOnlyPlatformMessage = "TypeSafe models are only available through POST /v1/systemone"
+const (
+	systemOneOnlyPlatformMessage     = "TypeSafe models are only available through POST /v1/systemone"
+	systemOneGroupUnavailableMessage = "System One is only available for System One-capable groups"
+)
 
 // rejectSystemOneOnlyPlatform stops TypeSafe traffic from entering a non System
 // One protocol chain. TypeSafe accounts only speak the native System One
@@ -45,7 +48,19 @@ func rejectSystemOneOnlyPlatform(c *gin.Context, apiKey *service.APIKey, writeEr
 	return true
 }
 
-// SystemOne proxies TypeSafe's native, non-streaming System One protocol.
+// systemOneGroupAllowed 报告分组是否允许走原生 System One 协议：
+// 非 composite 分组直接看平台能力，composite 分组要求解析出的目标平台在能力清单内。
+func systemOneGroupAllowed(c *gin.Context, apiKey *service.APIKey, model string) bool {
+	if apiKey == nil || apiKey.Group == nil {
+		return false
+	}
+	if apiKey.Group.Platform == service.PlatformComposite {
+		return compositeTargetPlatformAllowed(c, apiKey, model, service.SystemOneCapablePlatforms()...)
+	}
+	return service.PlatformSupportsSystemOne(apiKey.Group.Platform)
+}
+
+// SystemOne proxies the native, non-streaming System One protocol.
 func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	requestStart := time.Now()
 	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
@@ -73,13 +88,9 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		h.errorResponse(c, status, "invalid_request_error", message)
 		return
 	}
-	rawModel, err := typesafe.ValidateSystemOneEnvelope(body)
+	rawModel, err := typesafe.ValidateSystemOneRequest(body)
 	if err != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-		return
-	}
-	if strings.TrimSpace(rawModel) != rawModel {
-		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("model must be %s", typesafe.JevLatestModel))
 		return
 	}
 	requestedModel := clientRequestedModel(c, rawModel)
@@ -88,9 +99,8 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		return
 	}
 	ensureCompositeTargetPlatform(c, apiKey, requestedModel)
-	if apiKey.Group.Platform != service.PlatformTypeSafe &&
-		(apiKey.Group.Platform != service.PlatformComposite || !compositeTargetPlatformAllowed(c, apiKey, requestedModel, service.PlatformTypeSafe)) {
-		h.errorResponse(c, http.StatusNotFound, "not_found_error", "System One is only available for TypeSafe and compatible Composite groups")
+	if !systemOneGroupAllowed(c, apiKey, requestedModel) {
+		h.errorResponse(c, http.StatusNotFound, "not_found_error", systemOneGroupUnavailableMessage)
 		return
 	}
 	var channelMapping service.ChannelMappingResult
@@ -102,16 +112,11 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 	model := rawModel
 	if upstreamModel, ok := service.ResolvedUpstreamModelFromContext(c.Request.Context()); ok && strings.TrimSpace(upstreamModel) != "" {
 		model = strings.TrimSpace(upstreamModel)
-	}
-	if model != typesafe.JevLatestModel && channelMapping.Mapped && strings.TrimSpace(channelMapping.MappedModel) != "" {
+	} else if channelMapping.Mapped && strings.TrimSpace(channelMapping.MappedModel) != "" {
 		model = strings.TrimSpace(channelMapping.MappedModel)
 	}
-	if model != typesafe.JevLatestModel {
-		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf("model must be %s", typesafe.JevLatestModel))
-		return
-	}
-	if rawModel != typesafe.JevLatestModel {
-		rewritten, rewriteErr := sjson.SetBytes(body, "model", typesafe.JevLatestModel)
+	if model != rawModel {
+		rewritten, rewriteErr := sjson.SetBytes(body, "model", model)
 		if rewriteErr != nil {
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON request")
 			return
@@ -170,7 +175,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			return
 		}
 		var selection *service.AccountSelectionResult
-		if len(fs.FailedAccountIDs) == 0 && requestedModel != model && h.gatewayService.IsModelRestrictedByChannelPricing(c.Request.Context(), apiKey.GroupID, requestedModel) {
+		if len(fs.FailedAccountIDs) == 0 && requestedModel != model && h.gatewayService != nil && h.gatewayService.IsModelRestrictedByChannelPricing(c.Request.Context(), apiKey.GroupID, requestedModel) {
 			err = fmt.Errorf("%w supporting model: %s (channel pricing restriction)", service.ErrNoAvailableAccounts, requestedModel)
 		} else {
 			selection, err = h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, "", model, fs.FailedAccountIDs, "", subject.UserID)
@@ -184,7 +189,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
-				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestedModel, model, service.PlatformTypeSafe)
+				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, requestedModel, model, effectiveAPIKeyPlatform(c, apiKey))
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -201,7 +206,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				return
 			default:
 				if fs.LastFailoverErr != nil {
-					h.handleFailoverExhausted(c, fs.LastFailoverErr, service.PlatformTypeSafe, false)
+					h.handleFailoverExhausted(c, fs.LastFailoverErr, effectiveAPIKeyPlatform(c, apiKey), false)
 				} else {
 					h.handleFailoverExhaustedSimple(c, http.StatusBadGateway, false)
 				}
@@ -248,13 +253,18 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		service.SetOpsUpstreamModel(c, model)
 
 		forwardStart := time.Now()
-		result, forwardErr := h.gatewayService.ForwardSystemOne(c.Request.Context(), c, account, body)
+		result, forwardErr := h.gatewayService.ForwardSystemOne(c.Request.Context(), c, account, body, model)
 		if accountRelease != nil {
 			accountRelease()
 		}
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, time.Since(forwardStart).Milliseconds())
 
 		if forwardErr != nil {
+			var pricingErr *service.SystemOnePricingError
+			if errors.As(forwardErr, &pricingErr) {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", pricingErr.Error())
+				return
+			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(forwardErr, &failoverErr) {
 				switch fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr) {
@@ -266,7 +276,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 					)
 					continue
 				case FailoverExhausted:
-					h.handleFailoverExhausted(c, fs.LastFailoverErr, service.PlatformTypeSafe, false)
+					h.handleFailoverExhausted(c, fs.LastFailoverErr, account.Platform, false)
 					return
 				case FailoverCanceled:
 					failoverClientGone(c)
@@ -282,15 +292,15 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 				if !service.IsSystemOneRequestErrorStatus(status) {
 					status = http.StatusBadGateway
 				}
-				h.errorResponse(c, status, "upstream_error", "TypeSafe rejected the request")
+				h.errorResponse(c, status, "upstream_error", "System One rejected the request")
 				return
 			}
 			reqLog.Warn("systemone.forward_failed", zap.Int64("account_id", account.ID), zap.Error(forwardErr))
 			if errors.Is(forwardErr, typesafe.ErrSystemOneResponseTooLarge) {
-				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "TypeSafe response exceeds the gateway size limit")
+				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "System One response exceeds the gateway size limit")
 				return
 			}
-			h.errorResponse(c, http.StatusBadGateway, "upstream_error", "TypeSafe upstream request failed")
+			h.errorResponse(c, http.StatusBadGateway, "upstream_error", "System One upstream request failed")
 			return
 		}
 

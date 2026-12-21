@@ -28,7 +28,9 @@ account_test_service_cn_adaptive.go: 为国产模型与 Ollama Cloud 自适应�
 oauth_429_observer.go: 采样 OpenAI Codex OAuth 高阶模型（含 gpt-6.3-astra）业务 429 响应并触发复测
 channel_monitor_v3.go: 聚合渠道监控 V3 窗口可用率并在历史窗口下保持实时活跃故障计数
 channel_monitor_v3_gateway.go: 构造渠道空闲探测请求并支持 Composite 账号池选号与推理模型充足输出预算
-gateway_systemone.go: 封装 TypeSafe System One 上游请求构造、响应校验与错误故障切换策略
+gateway_systemone.go: 封装多平台原生 System One 上游请求构造、计费前置门禁、响应校验与错误故障切换策略
+account_systemone.go: 抽取支持原生 System One 协议账号（TypeSafe / Ollama Cloud）的密钥与去 /v1 上游基址
+systemone_platform.go: 定义原生 System One 协议支持平台注册表与能力判定契约
 balance_notify_service.go: 用户余额不足与订阅日周总额度阈值告警邮件异步通知服务
 public_transit.go: 公开资料出口（ai-transit v1/v2）发现文档与匿名目录快照生成服务
 public_transit_catalog.go: 公开资料出口分组模型价格目录、模型白名单过滤与缓存窗口合成模块

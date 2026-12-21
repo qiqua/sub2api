@@ -140,70 +140,15 @@
         </div>
 
         <!-- 可折叠系统提示词与角色预设栏 -->
-        <div
+        <ChatSystemPromptBar
           v-if="showSystemPrompt && activeSession"
-          class="border-b border-gray-200 bg-gray-50/80 px-4 py-3 dark:border-dark-700 dark:bg-dark-800/70"
-        >
-          <div class="mx-auto max-w-4xl space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-gray-700 dark:text-dark-200">
-                {{ t('chatStudio.presets.title') }}
-              </span>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button
-                  v-for="preset in allPresets"
-                  :key="preset.id"
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-gray-700 transition hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-200"
-                  @click="applyPreset(preset)"
-                >
-                  <span>{{ preset.title }}</span>
-                  <span
-                    v-if="!preset.builtIn"
-                    class="ml-0.5 text-gray-400 hover:text-red-500"
-                    @click.stop="removeCustomPreset(preset.id)"
-                  >
-                    ×
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <textarea
-              v-model="activeSession.systemPrompt"
-              rows="2"
-              :placeholder="t('chatStudio.presets.placeholder')"
-              class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 focus:border-primary-500 focus:outline-none dark:border-dark-700 dark:bg-dark-900 dark:text-dark-100"
-              @change="persistActiveSession"
-            />
-
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <input
-                  v-model="newPresetTitle"
-                  type="text"
-                  :placeholder="t('chatStudio.presets.saveNamePlaceholder')"
-                  class="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-800 focus:border-primary-500 focus:outline-none dark:border-dark-700 dark:bg-dark-900 dark:text-dark-100"
-                />
-                <button
-                  type="button"
-                  :disabled="!newPresetTitle.trim() || !activeSession.systemPrompt?.trim()"
-                  class="rounded-lg bg-primary-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-500 disabled:opacity-40"
-                  @click="saveAsCustomPreset"
-                >
-                  {{ t('chatStudio.presets.savePreset') }}
-                </button>
-              </div>
-              <button
-                type="button"
-                class="text-xs text-gray-500 hover:text-gray-800 dark:text-dark-400 dark:hover:text-white"
-                @click="showSystemPrompt = false"
-              >
-                {{ t('common.collapse') }}
-              </button>
-            </div>
-          </div>
-        </div>
+          :model-value="activeSession.systemPrompt || ''"
+          :custom-presets="customPresets"
+          @update:model-value="handleUpdateSystemPrompt"
+          @save-custom-preset="saveAsCustomPreset"
+          @remove-custom-preset="removeCustomPreset"
+          @collapse="showSystemPrompt = false"
+        />
 
         <!-- 中央消息滚动区 -->
         <ChatMessageList
@@ -279,12 +224,12 @@
 
 <script setup lang="ts">
 /**
- * [INPUT]: 依赖 AppLayout、keysAPI、authStore 与 ./chat/* 子模块
+ * [INPUT]: 依赖 AppLayout、keysAPI、authStore 与 ./chat/* 子模块（按需异步加载沙箱预览弹窗与文件解析器）
  * [OUTPUT]: 提供用户端三合一在线对话、AI 生图与智能 PPT 工作台页面视图（/chat）
  * [POS]: views/user 的核心在线体验入口，复用用户真实 API Key 直连 /v1 网关并本地持久化会话
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -295,9 +240,9 @@ import type { ApiKey } from '@/types'
 import ChatSidebar from './chat/ChatSidebar.vue'
 import ChatMessageList from './chat/ChatMessageList.vue'
 import ChatComposer from './chat/ChatComposer.vue'
-import ArtifactPreviewModal from './chat/ArtifactPreviewModal.vue'
-import { BUILTIN_PROMPT_PRESETS } from './chat/presets'
-import { parseAttachmentFile, sessionToMarkdown } from './chat/fileParser'
+
+const ChatSystemPromptBar = defineAsyncComponent(() => import('./chat/ChatSystemPromptBar.vue'))
+const ArtifactPreviewModal = defineAsyncComponent(() => import('./chat/ArtifactPreviewModal.vue'))
 import {
   deleteSession as deleteStoredSession,
   loadCustomPresets,
@@ -361,7 +306,6 @@ const pptAutoIllustrate = ref(true)
 
 const showSystemPrompt = ref(false)
 const customPresets = ref<PromptPreset[]>([])
-const newPresetTitle = ref('')
 
 const generating = ref(false)
 const pptStatusText = ref('')
@@ -419,8 +363,6 @@ const selectedModel = computed({
     }
   }
 })
-
-const allPresets = computed<PromptPreset[]>(() => [...BUILTIN_PROMPT_PRESETS, ...customPresets.value])
 
 function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
@@ -562,6 +504,7 @@ async function handleAddFiles(files: File[]) {
   parsingFiles.value = true
   parseError.value = ''
   try {
+    const { parseAttachmentFile } = await import('./chat/fileParser')
     for (const file of files.slice(0, 8)) {
       const parsed = await parseAttachmentFile(file, makeId)
       pendingAttachments.value.push(parsed)
@@ -595,19 +538,17 @@ function onDrop(e: DragEvent) {
   }
 }
 
-function applyPreset(preset: PromptPreset) {
+function handleUpdateSystemPrompt(prompt: string) {
   if (!activeSession.value) return
-  activeSession.value.systemPrompt = preset.prompt
+  activeSession.value.systemPrompt = prompt
   void persistActiveSession()
 }
 
-function saveAsCustomPreset() {
-  const title = newPresetTitle.value.trim()
+function saveAsCustomPreset(title: string) {
   const prompt = activeSession.value?.systemPrompt?.trim() || ''
-  if (!title || !prompt) return
-  customPresets.value.push({ id: makeId('preset'), title, prompt })
+  if (!title.trim() || !prompt) return
+  customPresets.value.push({ id: makeId('preset'), title: title.trim(), prompt })
   saveCustomPresets(userId.value, customPresets.value)
-  newPresetTitle.value = ''
 }
 
 function removeCustomPreset(id: string) {
@@ -644,8 +585,9 @@ function handleUpdatePptDeck(msgId: string, nextDeck: PptDeck) {
   void persistActiveSession()
 }
 
-function handleExportSession() {
+async function handleExportSession() {
   if (!activeSession.value) return
+  const { sessionToMarkdown } = await import('./chat/fileParser')
   const md = sessionToMarkdown(activeSession.value)
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
   saveAs(blob, `${(activeSession.value.title || 'chat').slice(0, 40)}.md`)

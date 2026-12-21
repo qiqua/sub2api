@@ -78,7 +78,7 @@
 
       <div
         v-if="adminMonitorTab !== 'legacy'"
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-6 pb-8 pr-1"
+        class="space-y-6 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 pr-1"
       >
         <V3SettingsPanel v-if="adminMonitorTab === 'v3'" />
         <MonitorSettingsPanel v-else />
@@ -173,6 +173,7 @@
     </div>
 
     <MonitorFormDialog
+      v-if="formDialogMounted"
       :show="showDialog"
       :monitor="editing"
       @close="closeDialog"
@@ -180,12 +181,14 @@
     />
 
     <MonitorTemplateManagerDialog
+      v-if="templateManagerMounted"
       :show="showTemplateManager"
       @close="showTemplateManager = false"
       @updated="reload"
     />
 
     <MonitorRunResultDialog
+      v-if="runResultMounted"
       :show="showRunResult"
       :results="runResults"
       @close="showRunResult = false"
@@ -216,7 +219,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+/**
+ * [INPUT]: 依赖 adminAPI.channelMonitor、setMonitorMode、DataTable 与按需异步拆分的 V2/V3 配置面板及监控弹窗
+ * [OUTPUT]: 提供管理端渠道监控模式（V1/V2/V3）切换、主动探针 CRUD 与被动监控面板托管视图
+ * [POS]: views/admin 的渠道监控运营总控页（/admin/channel-monitor），按当前标签页与弹窗状态懒加载重组件
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -238,18 +247,39 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import MonitorFiltersBar from '@/components/admin/monitor/MonitorFiltersBar.vue'
-import MonitorFormDialog from '@/components/admin/monitor/MonitorFormDialog.vue'
-import MonitorTemplateManagerDialog from '@/components/admin/monitor/MonitorTemplateManagerDialog.vue'
-import MonitorRunResultDialog from '@/components/admin/monitor/MonitorRunResultDialog.vue'
 import MonitorPrimaryModelCell from '@/components/admin/monitor/MonitorPrimaryModelCell.vue'
 import MonitorActionsCell from '@/components/admin/monitor/MonitorActionsCell.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
-import MonitorSettingsPanel from '@/features/channel-monitor-v2/MonitorSettingsPanel.vue'
-import V3SettingsPanel from '@/features/channel-monitor-v3/V3SettingsPanel.vue'
-import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import { setMonitorMode } from '@/api/channelMonitorV3'
 import { getChannelMonitorMode, isChannelMonitorV1Mode, type ChannelMonitorMode } from '@/utils/featureFlags'
+
+const MonitorFormDialog = defineAsyncComponent(() =>
+  import('@/components/admin/monitor/MonitorFormDialog.vue').then((m) => m.default)
+)
+const MonitorTemplateManagerDialog = defineAsyncComponent(() =>
+  import('@/components/admin/monitor/MonitorTemplateManagerDialog.vue').then((m) => m.default)
+)
+const MonitorRunResultDialog = defineAsyncComponent(() =>
+  import('@/components/admin/monitor/MonitorRunResultDialog.vue').then((m) => m.default)
+)
+const MonitorSettingsPanel = defineAsyncComponent(() =>
+  import('@/features/channel-monitor-v2/MonitorSettingsPanel.vue').then((m) => m.default)
+)
+const V3SettingsPanel = defineAsyncComponent(() =>
+  import('@/features/channel-monitor-v3/V3SettingsPanel.vue').then((m) => m.default)
+)
+const PelicanShowcaseCard = defineAsyncComponent(() =>
+  import('@/components/user/monitor/PelicanShowcaseCard.vue').then((m) => m.default)
+)
+
+function useLazyModalMount(visible: Ref<boolean>) {
+  const mounted = ref(visible.value)
+  watch(visible, (next) => {
+    if (next) mounted.value = true
+  })
+  return mounted
+}
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -303,6 +333,9 @@ const showDeleteDialog = ref(false)
 const deleting = ref<ChannelMonitor | null>(null)
 const showRunResult = ref(false)
 const runResults = ref<CheckResult[]>([])
+const formDialogMounted = useLazyModalMount(showDialog)
+const templateManagerMounted = useLazyModalMount(showTemplateManager)
+const runResultMounted = useLazyModalMount(showRunResult)
 const duplicatingIds = reactive(new Set<number>())
 
 let abortController: AbortController | null = null

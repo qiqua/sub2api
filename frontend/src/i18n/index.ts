@@ -1,7 +1,7 @@
 /**
  * [INPUT]: depends on vue-i18n, ./locales/{en,zh}/core, and ./locales/{en,zh}/adminLazy
- * [OUTPUT]: exports i18n, initI18n, loadLocaleMessages, ensureAdminLocaleMessages, setLocale, getLocale, and availableLocales
- * [POS]: global i18n runtime loading core messages on boot and merging admin messages on demand
+ * [OUTPUT]: exports i18n, initI18n, loadLocaleMessages, ensureAdminLocaleMessages, setLocale, onLocaleChanged, getLocale, and availableLocales
+ * [POS]: global i18n runtime loading core messages on boot, merging admin messages on demand, and notifying registered locale listeners
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { createI18n } from 'vue-i18n'
@@ -53,7 +53,15 @@ export const i18n = createI18n({
 
 const loadedLocales = new Set<LocaleCode>()
 const loadedAdminLocales = new Set<LocaleCode>()
+const localeChangeListeners = new Set<(locale: LocaleCode) => void>()
 let adminScopeActive = false
+
+export function onLocaleChanged(listener: (locale: LocaleCode) => void): () => void {
+  localeChangeListeners.add(listener)
+  return () => {
+    localeChangeListeners.delete(listener)
+  }
+}
 
 export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
   if (loadedLocales.has(locale)) {
@@ -98,21 +106,10 @@ export async function setLocale(locale: string): Promise<void> {
   localStorage.setItem(LOCALE_KEY, locale)
   document.documentElement.setAttribute('lang', locale)
 
-  // 同步更新浏览器页签标题，使其跟随语言切换
-  const { resolveRouteDocumentTitle } = await import('@/router/title')
-  const { default: router } = await import('@/router')
-  const { useAppStore } = await import('@/stores/app')
-  const { useAuthStore } = await import('@/stores/auth')
-  const { useAdminSettingsStore } = await import('@/stores/adminSettings')
-  const route = router.currentRoute.value
-  const appStore = useAppStore()
-  const authStore = useAuthStore()
-  const adminSettingsStore = useAdminSettingsStore()
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems)
+  // 触发语言切换回调（由路由层同步更新浏览器页签标题，避免反向动态依赖）
+  for (const listener of localeChangeListeners) {
+    listener(locale)
+  }
 }
 
 export function getLocale(): LocaleCode {

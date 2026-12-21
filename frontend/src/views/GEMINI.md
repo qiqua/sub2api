@@ -12,7 +12,7 @@ admin/UsersView.vue: 管理全站用户目录与平台用量明细，异步拆�
 admin/PriceCatalogView.vue: 管理全局模型价格目录、上游价格源同步与差异审核
 admin/PublicTransitPreviewView.vue: 提供管理端公开中转披露页实时配置预览视图
 admin/ops/OpsDashboard.vue: 渲染实时运维监控大盘与告警规则，异步拆分请求明细、错误详情与监控设置弹窗
-admin/ChannelMonitorView.vue: 切换站点渠道监控模式并托管 V2/V3 监控配置面板
+admin/ChannelMonitorView.vue: 切换站点渠道监控模式，按需异步拆分 V2/V3 监控配置面板、鹈鹕画廊与探针管理弹窗
 admin/OAuth429ReviewView.vue: 配置 OpenAI OAuth 429 自动复测阈值、模型收窄与移出分组策略并展示证据链
 admin/UsageView.vue: 展示管理端全局请求日志、推理强度映射列、错误日志排查、报表导出与历史数据清理
 auth/MCPOAuthAuthorizeView.vue: 渲染 MCP OAuth 客户端授权确认页、权限范围选择器与管理员二次验证流程

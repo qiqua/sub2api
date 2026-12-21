@@ -1,5 +1,12 @@
 package typesafe
 
+/**
+ * [INPUT]: 接收原始 JSON 请求字节切片，依赖标准库 encoding/json 解析字段
+ * [OUTPUT]: 对外提供 ValidateSystemOneRequest、ValidateSystemOneEnvelope 与 ErrStreamingUnsupported
+ * [POS]: 位于 internal/pkg/typesafe 协议层，严格校验 System One 信封结构、字段大小写唯一性与问题模式
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"bytes"
 	"encoding/json"
@@ -23,10 +30,12 @@ var (
 )
 
 // ValidateSystemOneEnvelope validates the System One JSON wire envelope and
-// returns the raw model string without enforcing the canonical upstream model
-// name. Gateway handlers use this before applying composite or channel aliases
-// and then require the resolved protocol model to equal JevLatestModel.
+// returns the raw model string without enforcing a specific model identifier.
 func ValidateSystemOneEnvelope(body []byte) (string, error) {
+	return ValidateSystemOneRequest(body)
+}
+
+func ValidateSystemOneRequest(body []byte) (string, error) {
 	var envelope systemOneEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return "", errors.New("invalid JSON request")
@@ -41,6 +50,10 @@ func ValidateSystemOneEnvelope(body []byte) (string, error) {
 	model, err := requiredString(envelope.Model, "model")
 	if err != nil {
 		return "", err
+	}
+	// 原始 body 原样转发上游，空白字符会让校验与转发看到不同的模型名。
+	if strings.TrimSpace(model) != model {
+		return "", errors.New("model must not contain leading or trailing whitespace")
 	}
 	if err := validateStringObjectOrArray(envelope.State, "state"); err != nil {
 		return "", err
@@ -66,17 +79,6 @@ func ValidateSystemOneEnvelope(body []byte) (string, error) {
 		if err := validateQuestion(id, raw); err != nil {
 			return "", err
 		}
-	}
-	return model, nil
-}
-
-func ValidateSystemOneRequest(body []byte) (string, error) {
-	model, err := ValidateSystemOneEnvelope(body)
-	if err != nil {
-		return "", err
-	}
-	if model != JevLatestModel {
-		return "", fmt.Errorf("model must be %s", JevLatestModel)
 	}
 	return model, nil
 }

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 无外部运行时依赖
- * [OUTPUT]: 导出在线对话、AI 生图与智能 PPT 工作台的核心数据结构与四套视觉主题常量
- * [POS]: views/user/chat 的基础类型契约层，供存储、解析、网关客户端与各子组件共享
+ * [OUTPUT]: 导出在线对话、AI 生图与智能 PPT 工作台的核心数据结构、视觉主题常量与轻量附件元数据辅助函数
+ * [POS]: views/user/chat 的基础类型与纯元数据契约层，避免视图层静态引入重型文件解压解析模块
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 
@@ -199,4 +199,82 @@ export const PPT_THEMES: Record<PptThemeId, PptThemeSpec> = {
     coverMuted: '#FDBA74',
     border: '#FDE68A'
   }
+}
+
+export const ACCEPTED_FILE_EXTENSIONS = [
+  'image/*',
+  '.pdf',
+  '.docx',
+  '.pptx',
+  '.xlsx',
+  '.xls',
+  '.csv',
+  '.txt',
+  '.md',
+  '.markdown',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.xml',
+  '.html',
+  '.htm',
+  '.svg',
+  '.css',
+  '.scss',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.vue',
+  '.py',
+  '.go',
+  '.rs',
+  '.java',
+  '.kt',
+  '.swift',
+  '.c',
+  '.cpp',
+  '.h',
+  '.hpp',
+  '.cs',
+  '.php',
+  '.rb',
+  '.sh',
+  '.zsh',
+  '.sql',
+  '.toml',
+  '.ini',
+  '.conf',
+  '.env',
+  '.log'
+].join(',')
+
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function isImageAttachment(att: ChatAttachment): boolean {
+  if (att.kind) return att.kind === 'image'
+  return Boolean(att.dataUrl && att.mimeType.startsWith('image/'))
+}
+
+export function formatFileAttachmentsForPrompt(attachments?: ChatAttachment[]): string {
+  if (!attachments?.length) return ''
+  const docs = attachments.filter((a) => !isImageAttachment(a) && a.textContent)
+  if (!docs.length) return ''
+  return docs
+    .map((d) => {
+      const meta: string[] = []
+      if (d.pageCount) meta.push(`${d.pageCount} 页`)
+      if (d.sheetCount) meta.push(`${d.sheetCount} 个工作表`)
+      if (d.truncated) meta.push('已截取前段')
+      const header = meta.length ? `${d.name} (${meta.join(', ')})` : d.name
+      return `<attached_file name="${header}">\n${d.textContent}\n</attached_file>`
+    })
+    .join('\n\n')
 }

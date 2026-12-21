@@ -334,18 +334,25 @@
 
 <script setup lang="ts">
 /**
- * [INPUT]: 接收当前会话 session、密钥可用态、流式生成状态与网关配置，依赖 markdown.ts 与 PptPreviewCard
+ * [INPUT]: 接收当前会话 session、密钥可用态、流式生成状态与网关配置，依赖 markdown.ts 并按需异步加载 PptPreviewCard
  * [OUTPUT]: 渲染无密钥引导、欢迎页示例卡片与多模态消息流，派发重生成、编辑、灯箱、代码预览与 PPT 更新事件
- * [POS]: views/user/chat 的中央消息视图层，承载富文本、生图网格、思考链与 PPT 卡片交互
+ * [POS]: views/user/chat 的中央消息视图层，承载富文本、生图网格、思考链与异步 PPT 卡片交互
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import PptPreviewCard from './PptPreviewCard.vue'
 import { renderMarkdownCached } from './markdown'
-import { isImageAttachment } from './fileParser'
-import type { ChatMessage, ChatMode, ChatSession, GeneratedImageItem, PptDeck } from './types'
+import {
+  isImageAttachment,
+  type ChatMessage,
+  type ChatMode,
+  type ChatSession,
+  type GeneratedImageItem,
+  type PptDeck
+} from './types'
+
+const PptPreviewCard = defineAsyncComponent(() => import('./PptPreviewCard.vue'))
 
 const props = defineProps<{
   session: ChatSession | null
