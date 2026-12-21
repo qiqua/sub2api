@@ -29,6 +29,7 @@ account_health_classification.go: 将账号探测错误精确归类为欠费 402
 account_quality.go: 账号智商巡检任务轮次、题库配置、并发租约与取消安全收尾的核心领域服务
 account_quality_probe_transport.go: 账号质量巡检出站请求构造器，兼容 OpenAI/Anthropic/Gemini/国产 Responses 载荷归一
 account_test_service.go: 管理端与定时巡检账号连通性测试编排器，按入站协议分派探测链路
+scheduled_test_runner_service.go: 分钟级账号定时测试与质量探针执行器，集成跨实例 Leader 互斥锁、后台功能门禁与停机取消
 account_test_service_cn_adaptive.go: 为国产模型与 Ollama Cloud 自适应协议选择单端点或双协议探测路径
 oauth_429_observer.go: 采样 OpenAI Codex OAuth 高阶模型（含 gpt-6.3-astra）业务 429 响应并触发复测
 channel_monitor_v3.go: 聚合渠道监控 V3 窗口可用率并在历史窗口下保持实时活跃故障计数

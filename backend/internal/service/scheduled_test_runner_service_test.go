@@ -52,7 +52,8 @@ func TestScheduledTestRunner_DoesNotListDueWhenDisabled(t *testing.T) {
 		values: map[string]string{SettingKeyScheduledAccountTestsEnabled: "false"},
 	}
 	settingSvc := NewSettingService(settingRepo, &config.Config{})
-	runner := NewScheduledTestRunnerService(planRepo, nil, nil, nil, settingSvc, &config.Config{})
+	runner := NewScheduledTestRunnerService(planRepo, nil, nil, nil, &config.Config{})
+	runner.SetSettingService(settingSvc)
 
 	runner.runScheduled()
 

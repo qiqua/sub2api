@@ -1,16 +1,30 @@
+/**
+ * [INPUT]: depends on ScheduledTestPlanRepository, ScheduledTestService, AccountTestService, RateLimitService, SettingService, LeaderLockCache, and internal/config
+ * [OUTPUT]: provides ScheduledTestRunnerService and NewScheduledTestRunnerService for minute-aligned scheduled account connectivity and quality probes
+ * [POS]: background cron runner within internal/service coordinating singleton leader locking, runtime feature gating, and graceful worker cancellation
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 )
 
 const scheduledTestDefaultMaxWorkers = 10
+
+const (
+	scheduledTestRunnerLeaderLockKey = "scheduled_test:runner"
+	// Bounded above runDuePlans' 5-minute context so a crashed holder expires cleanly.
+	scheduledTestRunnerLeaderLockTTL = 6 * time.Minute
+)
 
 // ScheduledTestRunnerService periodically scans due test plans and executes them.
 type ScheduledTestRunnerService struct {
@@ -23,6 +37,10 @@ type ScheduledTestRunnerService struct {
 	workerContext  context.Context
 	stopWorkers    context.CancelFunc
 
+	lockCache  LeaderLockCache
+	db         *sql.DB
+	instanceID string
+
 	cron      *cron.Cron
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -34,7 +52,6 @@ func NewScheduledTestRunnerService(
 	scheduledSvc *ScheduledTestService,
 	accountTestSvc *AccountTestService,
 	rateLimitSvc *RateLimitService,
-	settingSvc *SettingService,
 	cfg *config.Config,
 ) *ScheduledTestRunnerService {
 	workerContext, stopWorkers := context.WithCancel(context.Background())
@@ -46,11 +63,29 @@ func NewScheduledTestRunnerService(
 		scheduledSvc:   scheduledSvc,
 		accountTestSvc: accountTestSvc,
 		rateLimitSvc:   rateLimitSvc,
-		settingSvc:     settingSvc,
 		cfg:            cfg,
 		workerContext:  workerContext,
 		stopWorkers:    stopWorkers,
+		instanceID:     uuid.NewString(),
 	}
+}
+
+// SetSettingService injects the runtime setting service used to gate automatic scheduled account tests.
+func (s *ScheduledTestRunnerService) SetSettingService(settingSvc *SettingService) {
+	if s == nil {
+		return
+	}
+	s.settingSvc = settingSvc
+}
+
+// SetLeaderLock injects cross-instance mutual exclusion so blue/green workers
+// or multi-replica deployments never execute the same due test plan twice.
+func (s *ScheduledTestRunnerService) SetLeaderLock(lockCache LeaderLockCache, db *sql.DB) {
+	if s == nil {
+		return
+	}
+	s.lockCache = lockCache
+	s.db = db
 }
 
 // Start begins the cron ticker (every minute).
@@ -99,23 +134,42 @@ func (s *ScheduledTestRunnerService) Stop() {
 }
 
 func (s *ScheduledTestRunnerService) runScheduled() {
-	if !s.isScheduledAccountTestsEnabled(context.Background()) {
+	baseCtx := s.workerContext
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	if !s.isScheduledAccountTestsEnabled(baseCtx) {
 		return
 	}
 
 	// Delay 10s so execution lands at ~:10 of each minute instead of :00.
 	select {
-	case <-s.workerContext.Done():
+	case <-baseCtx.Done():
 		return
 	case <-time.After(10 * time.Second):
 	}
+	s.runDuePlans()
+}
 
-	ctx, cancel := context.WithTimeout(s.workerContext, 5*time.Minute)
-	defer cancel()
-
-	if !s.isScheduledAccountTestsEnabled(ctx) {
+func (s *ScheduledTestRunnerService) runDuePlans() {
+	baseCtx := s.workerContext
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	if !s.isScheduledAccountTestsEnabled(baseCtx) {
 		return
 	}
+
+	lockCtx, lockCancel := context.WithTimeout(baseCtx, 2*time.Second)
+	release, ok := tryAcquireSingletonLeaderLock(lockCtx, s.lockCache, s.db, scheduledTestRunnerLeaderLockKey, s.instanceID, scheduledTestRunnerLeaderLockTTL)
+	lockCancel()
+	if !ok {
+		return
+	}
+	defer release()
+
+	ctx, cancel := context.WithTimeout(baseCtx, 5*time.Minute)
+	defer cancel()
 
 	now := time.Now()
 	plans, err := s.planRepo.ListDue(ctx, now)
@@ -146,8 +200,11 @@ func (s *ScheduledTestRunnerService) runScheduled() {
 }
 
 func (s *ScheduledTestRunnerService) isScheduledAccountTestsEnabled(ctx context.Context) bool {
-	if s == nil || s.settingSvc == nil {
+	if s == nil {
 		return false
+	}
+	if s.settingSvc == nil {
+		return true
 	}
 	return s.settingSvc.IsScheduledAccountTestsEnabled(ctx)
 }

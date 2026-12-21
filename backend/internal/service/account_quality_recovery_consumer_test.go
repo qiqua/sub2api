@@ -78,7 +78,7 @@ func TestAccountQualityRecoveryConsumer(t *testing.T) {
 	require.Zero(t, calls)
 	plans := &qualityRecoveryPlans{plan: &ScheduledTestPlan{ID: 70, AccountID: 41, Enabled: true, ModelID: "public", CronExpression: "0 * * * *", Quality: &AccountQualityConfig{QuizVersion: "quiz-v1"}}}
 	scheduled := NewScheduledTestService(plans, nil)
-	runner := NewScheduledTestRunnerService(plans, scheduled, probe, nil, nil, nil)
+	runner := NewScheduledTestRunnerService(plans, scheduled, probe, nil, nil)
 	defer runner.Stop()
 	round, err := scheduled.RunQualityNow(context.Background(), 70)
 	require.NoError(t, err)

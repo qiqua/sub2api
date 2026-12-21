@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on vue, pinia, App.vue, router, i18n, @/stores/app, @/utils/branding, @/utils/device, @/dev/previewMode, and ./style.css
+ * [OUTPUT]: initializes theme class, iOS viewport zoom guard, Vite preload chunk-miss recovery, Pinia/router/i18n, and mounts #app
+ * [POS]: sole browser entry module for the frontend SPA
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
@@ -23,12 +29,44 @@ function initIOSViewportZoomFix() {
   viewport.setAttribute('content', `${content}, maximum-scale=1.0`)
 }
 
+function safeGetStorageItem(storage: Storage | undefined, key: string): string | null {
+  try {
+    return storage?.getItem(key) ?? null
+  } catch {
+    return null
+  }
+}
+
+function safeSetStorageItem(storage: Storage | undefined, key: string, value: string): void {
+  try {
+    storage?.setItem(key, value)
+  } catch {
+    // Ignore storage quota/security errors in restricted webviews.
+  }
+}
+
 function initThemeClass() {
-  const savedTheme = localStorage.getItem('theme')
+  const savedTheme = safeGetStorageItem(window.localStorage, 'theme')
   const shouldUseDark =
     savedTheme === 'dark' ||
     (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', shouldUseDark)
+}
+
+function initVitePreloadErrorRecovery() {
+  // 热升级/滚动发版后，已打开的旧标签页按需加载已被新版本替换的静态资源时，
+  // 后端对缺失的 /assets/* 返回 404 + no-store，此处与 router.onError 共享
+  // 10 秒防死循环保护，自动刷新一次拉取最新 index.html。
+  window.addEventListener('vite:preloadError', (event) => {
+    const reloadKey = 'chunk_reload_attempted'
+    const lastReload = safeGetStorageItem(window.sessionStorage, reloadKey)
+    const now = Date.now()
+    if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
+      event.preventDefault()
+      safeSetStorageItem(window.sessionStorage, reloadKey, now.toString())
+      window.location.reload()
+    }
+  })
 }
 
 async function bootstrap() {
@@ -38,6 +76,7 @@ async function bootstrap() {
   // Apply theme class globally before app mount to keep all routes consistent.
   initThemeClass()
   initIOSViewportZoomFix()
+  initVitePreloadErrorRecovery()
 
   const app = createApp(App)
   const pinia = createPinia()

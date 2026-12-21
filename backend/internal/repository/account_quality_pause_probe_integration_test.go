@@ -87,7 +87,7 @@ func newPauseQuizFixture(t *testing.T, selected ...string) *pauseQuizFixture {
 	cfg := &config.Config{}
 	probe := service.NewAccountTestService(accounts, nil, nil, nil, nil, wire, cfg, nil)
 	svc := service.NewScheduledTestService(plans, NewScheduledTestResultRepository(plans.db))
-	runner := service.NewScheduledTestRunnerService(plans, svc, probe, nil, nil, cfg)
+	runner := service.NewScheduledTestRunnerService(plans, svc, probe, nil, cfg)
 	t.Cleanup(runner.Stop)
 	owner.ModelID, owner.Quality.Action, owner.Quality.SelectedModels = "alias-a", "pause", selected
 	owner, err = svc.UpdatePlan(ctx, owner)
