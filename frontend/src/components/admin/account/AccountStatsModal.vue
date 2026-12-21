@@ -478,7 +478,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.accounts.getStats, chart.js, vue-chartjs, and BaseDialog
+ * [OUTPUT]: renders 30-day token, request, and cost trend charts and summary cards for a single upstream account
+ * [POS]: admin account telemetry modal under components/admin/account, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, watch, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -757,4 +763,10 @@ const formatDuration = (ms: number): string => {
   }
   return `${Math.round(ms)}ms`
 }
+
+onMounted(() => {
+  if (props.show && props.account) {
+    void loadStats()
+  }
+})
 </script>

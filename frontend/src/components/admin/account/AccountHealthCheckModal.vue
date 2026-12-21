@@ -335,7 +335,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch, onUnmounted } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.accounts inspection endpoints, useAppStore, BaseDialog, and extractApiErrorMessage
+ * [OUTPUT]: renders background account inspection controls, filter sync, progress polling, and per-account action logs
+ * [POS]: admin batch health inspection modal under components/admin/account, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -495,20 +501,30 @@ const zeroCandidateHint = computed(() => {
   return `当前候选为 0。可能原因：${reasons.join('；')}。如果要立刻重扫，把“跳过已扫小时”改成 0 后保存配置再开始。`
 })
 
+const syncVisibleInspectionStatus = () => {
+  void loadStatus().then(() => {
+    if (running.value) {
+      startPolling()
+    }
+  })
+}
+
 watch(
   () => props.show,
   (visible) => {
     if (visible) {
-      void loadStatus().then(() => {
-        if (running.value) {
-          startPolling()
-        }
-      })
+      syncVisibleInspectionStatus()
     } else {
       stopPolling()
     }
   }
 )
+
+onMounted(() => {
+  if (props.show) {
+    syncVisibleInspectionStatus()
+  }
+})
 
 onUnmounted(() => stopPolling())
 

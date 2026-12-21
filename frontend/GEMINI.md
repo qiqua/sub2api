@@ -3,6 +3,7 @@
 
 Member list
 package.json: 前端依赖契约、i18n 完整性测试、ESLint 静态检查、vue-tsc 类型检查与 Vite 构建脚本
+vite.config.ts: 配置开发态公开设置注入、API 代理与 Rollup 分包策略（独立拆分 vendor-xlsx 等按需大依赖）
 src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边栏折叠宽度契约
 src/api/: HTTP 接口客户端分层（含 admin/accounts.ts、admin/priceCatalog.ts、publicTransit.ts 等）
 src/router/index.ts: 注册公共页、用户工作台、AI Studio 与管理后台路由守卫及简易模式访问控制

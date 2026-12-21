@@ -430,7 +430,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.errorPassthrough, CONCRETE_PLATFORM_OPTIONS, useAppStore, BaseDialog, and ConfirmDialog
+ * [OUTPUT]: renders CRUD management dialog for upstream error passthrough rules
+ * [POS]: admin gateway error-passthrough rule configuration modal under components/admin, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
@@ -644,4 +650,10 @@ const confirmDelete = async () => {
     console.error('Error deleting rule:', error)
   }
 }
+
+onMounted(() => {
+  if (props.show) {
+    void loadRules()
+  }
+})
 </script>

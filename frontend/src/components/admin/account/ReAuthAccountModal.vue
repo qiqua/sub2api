@@ -190,7 +190,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI, OAuth composables (Claude/OpenAI/Gemini/Antigravity/Grok), and OAuthAuthorizationFlow
+ * [OUTPUT]: renders the account OAuth/token re-authorization dialog and emits reauthorized/close events
+ * [POS]: admin account credential recovery modal under components/admin/account, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -323,32 +329,42 @@ const canExchangeCode = computed(() => {
   return authCode.trim() && sessionId && !loading
 })
 
+const syncOpenStateFromAccount = () => {
+  if (!props.account) return
+  if (
+    isAnthropic.value &&
+    (props.account.type === 'oauth' || props.account.type === 'setup-token')
+  ) {
+    addMethod.value = props.account.type as AddMethod
+  }
+  if (isGemini.value) {
+    const creds = (props.account.credentials || {}) as Record<string, unknown>
+    geminiOAuthType.value =
+      creds.oauth_type === 'google_one'
+        ? 'google_one'
+        : creds.oauth_type === 'ai_studio'
+          ? 'ai_studio'
+          : 'code_assist'
+  }
+}
+
 // Watchers
 watch(
   () => props.show,
   (newVal) => {
     if (newVal && props.account) {
-      // Initialize addMethod based on current account type (Claude only)
-      if (
-        isAnthropic.value &&
-        (props.account.type === 'oauth' || props.account.type === 'setup-token')
-      ) {
-        addMethod.value = props.account.type as AddMethod
-      }
-      if (isGemini.value) {
-        const creds = (props.account.credentials || {}) as Record<string, unknown>
-        geminiOAuthType.value =
-          creds.oauth_type === 'google_one'
-            ? 'google_one'
-            : creds.oauth_type === 'ai_studio'
-              ? 'ai_studio'
-              : 'code_assist'
-      }
+      syncOpenStateFromAccount()
     } else {
       resetState()
     }
   }
 )
+
+onMounted(() => {
+  if (props.show && props.account) {
+    syncOpenStateFromAccount()
+  }
+})
 
 // Methods
 const resetState = () => {

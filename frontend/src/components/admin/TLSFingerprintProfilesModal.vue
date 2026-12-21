@@ -327,7 +327,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.tlsFingerprintProfiles, useAppStore, BaseDialog, and ConfirmDialog
+ * [OUTPUT]: renders CRUD management dialog for custom upstream TLS JA3/HTTP2 fingerprint profiles
+ * [POS]: admin TLS fingerprint configuration modal under components/admin, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { ref, reactive, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -623,4 +629,10 @@ const confirmDelete = async () => {
     console.error('Error deleting TLS fingerprint profile:', error)
   }
 }
+
+onMounted(() => {
+  if (props.show) {
+    void loadProfiles()
+  }
+})
 </script>
