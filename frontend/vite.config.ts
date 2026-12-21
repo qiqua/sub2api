@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: depends on vite, @vitejs/plugin-vue, vite-plugin-checker, and backend /api/v1/settings/public in dev mode
+ * [OUTPUT]: exports Vite build, dev-proxy, and Rollup manualChunks configuration outputting to ../backend/internal/web/dist
+ * [POS]: frontend build entry configuration at frontend/vite.config.ts
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
@@ -118,8 +124,13 @@ export default defineConfig(({ mode }) => {
               return 'vendor-vue'
             }
 
-            // UI 工具库（较大，单独分离）
-            if (id.includes('/@vueuse/') || id.includes('/xlsx/')) {
+            // Excel 导出库体量较大，仅在管理端导出报表时按需异步加载
+            if (id.includes('/xlsx/')) {
+              return 'vendor-xlsx'
+            }
+
+            // UI 工具库
+            if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
 

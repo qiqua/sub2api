@@ -2,6 +2,7 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
+vite.config.ts: 配置开发态公开设置注入、API 代理与 Rollup 分包策略（独立拆分 vendor-xlsx 等按需大依赖）
 src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边栏折叠宽度契约
 src/router/index.ts: 注册公共页、用户工作台与管理后台路由守卫及简易模式访问控制
 src/stores/: 管理全局应用公开配置、登录会话、管理端设置与新手指引状态

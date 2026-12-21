@@ -151,7 +151,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+/**
+ * [INPUT]: depends on adminAPI.accounts, useAppStore, BaseDialog, and formatDateTime
+ * [OUTPUT]: renders temporary unschedulable state details and manual state recovery trigger
+ * [POS]: account diagnostic modal under components/account, lazy-loaded by AccountsView
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -282,4 +288,10 @@ watch(
     status.value = null
   }
 )
+
+onMounted(() => {
+  if (props.show && props.account) {
+    void loadStatus()
+  }
+})
 </script>
