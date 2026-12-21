@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
     <div
-      class="relative flex h-full min-h-0 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-dark-700 dark:bg-dark-900"
+      class="app-page-fixed relative flex rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-dark-700 dark:bg-dark-900"
+      @dragenter.prevent="onDragEnter"
       @dragover.prevent="onDragOver"
       @dragleave.prevent="onDragLeave"
       @drop.prevent="onDrop"
@@ -199,6 +200,8 @@
       <Teleport to="body">
         <div
           v-if="lightboxImage"
+          role="dialog"
+          aria-modal="true"
           class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
           @click="lightboxImage = null"
         >
@@ -231,7 +234,6 @@
  */
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { saveAs } from 'file-saver'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { keysAPI } from '@/api/keys'
@@ -241,8 +243,18 @@ import ChatSidebar from './chat/ChatSidebar.vue'
 import ChatMessageList from './chat/ChatMessageList.vue'
 import ChatComposer from './chat/ChatComposer.vue'
 
-const ChatSystemPromptBar = defineAsyncComponent(() => import('./chat/ChatSystemPromptBar.vue'))
-const ArtifactPreviewModal = defineAsyncComponent(() => import('./chat/ArtifactPreviewModal.vue'))
+const ChatSystemPromptBar = defineAsyncComponent(() =>
+  import('./chat/ChatSystemPromptBar.vue').then((m) => m.default)
+)
+const ArtifactPreviewModal = defineAsyncComponent(() =>
+  import('./chat/ArtifactPreviewModal.vue').then((m) => m.default)
+)
+import {
+  buildNewChatSession,
+  exportChatSessionAsMarkdown,
+  makeChatId as makeId,
+  useChatDragAndLightbox
+} from './chat/useChatDragAndLightbox'
 import {
   deleteSession as deleteStoredSession,
   loadCustomPresets,
@@ -296,7 +308,6 @@ const toolOverride = ref<ToolOverrideMode>(null)
 const pendingAttachments = ref<ChatAttachment[]>([])
 const parsingFiles = ref(false)
 const parseError = ref('')
-const draggingFiles = ref(false)
 
 const reasoningEffort = ref<EffortLevel>('')
 const imageSize = ref<ImageSize>('1024x1024')
@@ -308,11 +319,17 @@ const showSystemPrompt = ref(false)
 const customPresets = ref<PromptPreset[]>([])
 
 const generating = ref(false)
+const generatingSessionId = ref<string | null>(null)
 const pptStatusText = ref('')
-const lightboxImage = ref<GeneratedImageItem | null>(null)
 const previewArtifact = ref<{ code: string; lang: string } | null>(null)
 
 let activeAbortController: AbortController | null = null
+let refreshModelsSeq = 0
+
+const { draggingFiles, lightboxImage, onDragEnter, onDragOver, onDragLeave, onDrop } =
+  useChatDragAndLightbox((files) => {
+    void handleAddFiles(files)
+  })
 
 const modeTabs = computed<Array<{ id: ChatMode; label: string; icon: 'chat' | 'image' | 'sparkles' }>>(() => [
   { id: 'chat', label: t('chatStudio.modes.chat'), icon: 'chat' },
@@ -320,32 +337,22 @@ const modeTabs = computed<Array<{ id: ChatMode; label: string; icon: 'chat' | 'i
   { id: 'ppt', label: t('chatStudio.modes.ppt'), icon: 'sparkles' }
 ])
 
-const activeSession = computed<ChatSession | null>(
-  () => sessions.value.find((s) => s.id === activeSessionId.value) || null
-)
-
+const activeSession = computed<ChatSession | null>(() => sessions.value.find((s) => s.id === activeSessionId.value) || null)
 const currentMode = computed<ChatMode>(() => activeSession.value?.mode || 'chat')
 const effectiveMode = computed<ChatMode>(() => toolOverride.value || currentMode.value)
+const selectedApiKey = computed<ApiKey | null>(() => activeKeys.value.find((k) => k.id === selectedKeyId.value) || activeKeys.value[0] || null)
 
-const selectedApiKey = computed<ApiKey | null>(
-  () => activeKeys.value.find((k) => k.id === selectedKeyId.value) || activeKeys.value[0] || null
+const availableModelsForMode = computed<string[]>(() =>
+  effectiveMode.value === 'image'
+    ? allowedModels.value.imageModels
+    : allowedModels.value.chatModels.length > 0
+      ? allowedModels.value.chatModels
+      : allowedModels.value.all
 )
-
-const availableModelsForMode = computed<string[]>(() => {
-  if (effectiveMode.value === 'image') {
-    return allowedModels.value.imageModels
-  }
-  return allowedModels.value.chatModels.length > 0 ? allowedModels.value.chatModels : allowedModels.value.all
-})
 
 const bestChatModel = computed(
-  () =>
-    (effectiveMode.value !== 'image' ? selectedModel.value : '') ||
-    allowedModels.value.chatModels[0] ||
-    allowedModels.value.all[0] ||
-    ''
+  () => (effectiveMode.value !== 'image' ? selectedModel.value : '') || allowedModels.value.chatModels[0] || allowedModels.value.all[0] || ''
 )
-
 const bestImageModel = computed(() => allowedModels.value.imageModels[0] || '')
 
 const selectedModel = computed({
@@ -364,33 +371,20 @@ const selectedModel = computed({
   }
 })
 
-function makeId(prefix = 'id'): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-}
-
-function createSessionObject(mode: ChatMode = 'chat'): ChatSession {
-  return {
-    id: makeId('sess'),
-    title: t('chatStudio.sidebar.untitled'),
-    mode,
-    keyId: selectedKeyId.value,
-    model: '',
-    systemPrompt: '',
-    pinned: false,
-    messages: [],
-    updatedAt: Date.now()
-  }
+async function persistSession(target: ChatSession | null) {
+  if (!target || !sessions.value.some((s) => s.id === target.id)) return
+  target.updatedAt = Date.now()
+  sessions.value = sortSessions(sessions.value)
+  await saveSession(userId.value, target)
 }
 
 async function persistActiveSession() {
-  if (!activeSession.value) return
-  activeSession.value.updatedAt = Date.now()
-  sessions.value = sortSessions(sessions.value)
-  await saveSession(userId.value, activeSession.value)
+  await persistSession(activeSession.value)
 }
 
 function createNewSession(mode: ChatMode = 'chat') {
-  const created = createSessionObject(mode)
+  if (generating.value) return
+  const created = buildNewChatSession(t('chatStudio.sidebar.untitled'), mode, selectedKeyId.value)
   sessions.value = sortSessions([created, ...sessions.value])
   activeSessionId.value = created.id
   toolOverride.value = null
@@ -408,12 +402,15 @@ function selectSession(id: string) {
 }
 
 async function handleDeleteSession(id: string) {
+  if (generating.value && generatingSessionId.value === id) {
+    handleStop()
+  }
   await deleteStoredSession(userId.value, id)
   sessions.value = sessions.value.filter((s) => s.id !== id)
   if (activeSessionId.value === id) {
     if (sessions.value.length > 0) {
       activeSessionId.value = sessions.value[0].id
-    } else {
+    } else if (!generating.value) {
       createNewSession('chat')
     }
   }
@@ -435,10 +432,8 @@ async function handleTogglePin(id: string) {
 }
 
 function switchMode(mode: ChatMode) {
-  if (!activeSession.value) {
-    createNewSession(mode)
-    return
-  }
+  if (generating.value) return
+  if (!activeSession.value) return createNewSession(mode)
   toolOverride.value = null
   if (activeSession.value.messages.length === 0) {
     activeSession.value.mode = mode
@@ -452,9 +447,7 @@ async function loadUserKeys() {
   try {
     const res = await keysAPI.list(1, 100, { status: 'active' })
     activeKeys.value = (res.items || []).filter((k) => k.status === 'active' && k.key)
-    if (activeKeys.value.length > 0 && !selectedKeyId.value) {
-      selectedKeyId.value = activeKeys.value[0].id
-    }
+    if (activeKeys.value.length > 0 && !selectedKeyId.value) selectedKeyId.value = activeKeys.value[0].id
   } catch {
     activeKeys.value = []
   }
@@ -462,33 +455,43 @@ async function loadUserKeys() {
 
 async function handleQuickCreateKey() {
   creatingKey.value = true
+  modelsError.value = ''
   try {
     const created = await keysAPI.create('AI Chat Key')
     await loadUserKeys()
     selectedKeyId.value = created.id
+  } catch (err: unknown) {
+    modelsError.value = err instanceof Error ? err.message : String(err)
   } finally {
     creatingKey.value = false
   }
 }
 
 async function refreshModels() {
+  const seq = ++refreshModelsSeq
   const keyObj = selectedApiKey.value
   if (!keyObj?.key) {
     allowedModels.value = { all: [], chatModels: [], imageModels: [] }
+    loadingModels.value = false
     return
   }
   loadingModels.value = true
   modelsError.value = ''
   try {
-    allowedModels.value = await fetchAllowedModels(keyObj.key)
+    const res = await fetchAllowedModels(keyObj.key)
+    if (seq !== refreshModelsSeq) return
+    allowedModels.value = res
     if (activeSession.value && !activeSession.value.model && availableModelsForMode.value[0]) {
       activeSession.value.model = availableModelsForMode.value[0]
     }
   } catch (err: unknown) {
+    if (seq !== refreshModelsSeq) return
     modelsError.value = err instanceof Error ? err.message : String(err)
     allowedModels.value = { all: [], chatModels: [], imageModels: [] }
   } finally {
-    loadingModels.value = false
+    if (seq === refreshModelsSeq) {
+      loadingModels.value = false
+    }
   }
 }
 
@@ -518,24 +521,6 @@ async function handleAddFiles(files: File[]) {
 
 function removePendingAttachment(id: string) {
   pendingAttachments.value = pendingAttachments.value.filter((a) => a.id !== id)
-}
-
-function onDragOver() {
-  draggingFiles.value = true
-}
-
-function onDragLeave(e: DragEvent) {
-  if (e.currentTarget === e.target) {
-    draggingFiles.value = false
-  }
-}
-
-function onDrop(e: DragEvent) {
-  draggingFiles.value = false
-  const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : []
-  if (files.length > 0) {
-    void handleAddFiles(files)
-  }
 }
 
 function handleUpdateSystemPrompt(prompt: string) {
@@ -586,26 +571,29 @@ function handleUpdatePptDeck(msgId: string, nextDeck: PptDeck) {
 }
 
 async function handleExportSession() {
-  if (!activeSession.value) return
-  const { sessionToMarkdown } = await import('./chat/fileParser')
-  const md = sessionToMarkdown(activeSession.value)
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
-  saveAs(blob, `${(activeSession.value.title || 'chat').slice(0, 40)}.md`)
+  if (activeSession.value) await exportChatSessionAsMarkdown(activeSession.value)
 }
 
 function handleStop() {
   activeAbortController?.abort()
   activeAbortController = null
   generating.value = false
+  generatingSessionId.value = null
   pptStatusText.value = ''
 }
 
-async function runGenerationForTurn(runMode: ChatMode, assistantMsg: ChatMessage, priorMessages: ChatMessage[]) {
+async function runGenerationForTurn(
+  targetSession: ChatSession,
+  runMode: ChatMode,
+  assistantMsg: ChatMessage,
+  priorMessages: ChatMessage[]
+) {
   const keyStr = selectedApiKey.value?.key || ''
   const modelId = selectedModel.value
-  if (!keyStr || !modelId || !activeSession.value) return
+  if (!keyStr || !modelId) return
 
   generating.value = true
+  generatingSessionId.value = targetSession.id
   pptStatusText.value = ''
   const controller = new AbortController()
   activeAbortController = controller
@@ -633,7 +621,7 @@ async function runGenerationForTurn(runMode: ChatMode, assistantMsg: ChatMessage
       const deck = await generatePptDeck({
         apiKey: keyStr,
         model: modelId,
-        topic: lastUser?.content || '主题汇报演示文稿',
+        topic: lastUser?.content || t('chatStudio.ppt.defaultTopic'),
         theme: pptTheme.value,
         previousDeck: prevDeck || null,
         conversationContext: contextMsgs.length > 0 ? buildConversationTranscript(contextMsgs) : undefined,
@@ -646,14 +634,17 @@ async function runGenerationForTurn(runMode: ChatMode, assistantMsg: ChatMessage
         }
       })
       assistantMsg.pptDeck = deck
-      assistantMsg.content = `已生成演示文稿 **《${deck.title}》**（共 ${deck.slides.length} 页），支持切换主题、原地编辑单页文字与直接下载 \`.pptx\`。`
+      assistantMsg.content = t('chatStudio.ppt.generatedSummary', {
+        title: deck.title,
+        count: deck.slides.length
+      })
     } else {
       const reasoningStart = Date.now()
       const result = await streamChatCompletion({
         apiKey: keyStr,
         model: modelId,
         messages: priorMessages,
-        systemPrompt: activeSession.value.systemPrompt,
+        systemPrompt: targetSession.systemPrompt,
         reasoningEffort: reasoningEffort.value,
         signal: controller.signal,
         onDelta: ({ content, reasoning, usage }) => {
@@ -681,9 +672,10 @@ async function runGenerationForTurn(runMode: ChatMode, assistantMsg: ChatMessage
     }
   } finally {
     generating.value = false
+    generatingSessionId.value = null
     pptStatusText.value = ''
     activeAbortController = null
-    await persistActiveSession()
+    await persistSession(targetSession)
   }
 }
 
@@ -697,11 +689,17 @@ async function handleSend() {
   }
   const sess = activeSession.value!
   const runMode = effectiveMode.value
+  const attachmentFallbackPrompt =
+    runMode === 'image'
+      ? t('chatStudio.message.editImageAttachment')
+      : runMode === 'ppt'
+        ? t('chatStudio.message.pptFromAttachment')
+        : t('chatStudio.message.analyzeAttachment')
 
   const userMsg: ChatMessage = {
     id: makeId('usr'),
     role: 'user',
-    content: text || (pendingAttachments.value.length > 0 ? t('chatStudio.message.analyzeAttachment') : ''),
+    content: text || (pendingAttachments.value.length > 0 ? attachmentFallbackPrompt : ''),
     attachments: pendingAttachments.value.length > 0 ? [...pendingAttachments.value] : undefined,
     createdAt: Date.now()
   }
@@ -726,14 +724,15 @@ async function handleSend() {
   pendingAttachments.value = []
   toolOverride.value = null
 
-  await runGenerationForTurn(runMode, reactiveAssistant, priorMessages)
+  await runGenerationForTurn(sess, runMode, reactiveAssistant, priorMessages)
 }
 
 async function handleRegenerate(assistantMsgId: string) {
   if (generating.value || !activeSession.value) return
-  const idx = activeSession.value.messages.findIndex((m) => m.id === assistantMsgId)
+  const sess = activeSession.value
+  const idx = sess.messages.findIndex((m) => m.id === assistantMsgId)
   if (idx < 1) return
-  const target = activeSession.value.messages[idx]
+  const target = sess.messages[idx]
   target.content = ''
   target.reasoning = undefined
   target.reasoningMs = undefined
@@ -743,16 +742,17 @@ async function handleRegenerate(assistantMsgId: string) {
   target.model = selectedModel.value
 
   const runMode: ChatMode = currentMode.value
-  const prior = activeSession.value.messages.slice(0, idx)
-  await runGenerationForTurn(runMode, target, prior)
+  const prior = sess.messages.slice(0, idx)
+  await runGenerationForTurn(sess, runMode, target, prior)
 }
 
 async function handleEditUserMessage(userMsgId: string, newContent: string) {
   if (generating.value || !activeSession.value) return
-  const idx = activeSession.value.messages.findIndex((m) => m.id === userMsgId)
+  const sess = activeSession.value
+  const idx = sess.messages.findIndex((m) => m.id === userMsgId)
   if (idx < 0) return
-  activeSession.value.messages[idx].content = newContent
-  activeSession.value.messages.splice(idx + 1)
+  sess.messages[idx].content = newContent
+  sess.messages.splice(idx + 1)
 
   const assistantMsg: ChatMessage = {
     id: makeId('ast'),
@@ -761,10 +761,10 @@ async function handleEditUserMessage(userMsgId: string, newContent: string) {
     model: selectedModel.value,
     createdAt: Date.now()
   }
-  activeSession.value.messages.push(assistantMsg)
-  const reactiveAssistant = activeSession.value.messages[activeSession.value.messages.length - 1]
-  const prior = activeSession.value.messages.slice(0, -1)
-  await runGenerationForTurn(currentMode.value, reactiveAssistant, prior)
+  sess.messages.push(assistantMsg)
+  const reactiveAssistant = sess.messages[sess.messages.length - 1]
+  const prior = sess.messages.slice(0, -1)
+  await runGenerationForTurn(sess, currentMode.value, reactiveAssistant, prior)
 }
 
 onMounted(async () => {
@@ -776,11 +776,14 @@ onMounted(async () => {
   } else {
     createNewSession('chat')
   }
+  const prevKeyId = selectedKeyId.value
   await loadUserKeys()
   if (activeSession.value?.keyId && activeKeys.value.some((k) => k.id === activeSession.value?.keyId)) {
     selectedKeyId.value = activeSession.value.keyId
   }
-  await refreshModels()
+  if (selectedKeyId.value === prevKeyId) {
+    await refreshModels()
+  }
 })
 
 onUnmounted(() => {

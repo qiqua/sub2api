@@ -24,9 +24,27 @@ function openDB(): Promise<IDBDatabase | null> {
             db.createObjectStore(STORE_NAME, { keyPath: 'storageKey' })
           }
         }
-        req.onsuccess = () => resolve(req.result)
-        req.onerror = () => resolve(null)
+        req.onsuccess = () => {
+          const db = req.result
+          db.onversionchange = () => {
+            db.close()
+            dbPromise = null
+          }
+          db.onclose = () => {
+            dbPromise = null
+          }
+          resolve(db)
+        }
+        req.onerror = () => {
+          dbPromise = null
+          resolve(null)
+        }
+        req.onblocked = () => {
+          dbPromise = null
+          resolve(null)
+        }
       } catch {
+        dbPromise = null
         resolve(null)
       }
     })
@@ -54,7 +72,12 @@ export async function loadSessions(userId: number | string): Promise<ChatSession
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly')
-      const req = tx.objectStore(STORE_NAME).getAll()
+      const store = tx.objectStore(STORE_NAME)
+      const range =
+        typeof IDBKeyRange !== 'undefined'
+          ? IDBKeyRange.bound(prefix, `${prefix}\uffff`)
+          : undefined
+      const req = range ? store.getAll(range) : store.getAll()
       req.onsuccess = () => {
         const rows = (req.result || []) as Array<{ storageKey: string; session: ChatSession }>
         const list = rows
@@ -63,6 +86,7 @@ export async function loadSessions(userId: number | string): Promise<ChatSession
         resolve(sortSessions(list))
       }
       req.onerror = () => resolve([])
+      tx.onabort = () => resolve([])
     } catch {
       resolve([])
     }
@@ -82,6 +106,7 @@ export async function saveSession(userId: number | string, session: ChatSession)
       })
       tx.oncomplete = () => resolve()
       tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
     } catch {
       resolve()
     }
@@ -97,6 +122,7 @@ export async function deleteSession(userId: number | string, sessionId: string):
       tx.objectStore(STORE_NAME).delete(makeKey(userId, sessionId))
       tx.oncomplete = () => resolve()
       tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
     } catch {
       resolve()
     }

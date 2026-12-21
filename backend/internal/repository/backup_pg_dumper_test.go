@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"testing"
@@ -12,6 +14,36 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPgDumperHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_PG_DUMPER_HELPER") != "1" {
+		return
+	}
+	var mode string
+	for i, arg := range os.Args {
+		if arg == "--" && i+1 < len(os.Args) {
+			mode = os.Args[i+1]
+			break
+		}
+	}
+	switch mode {
+	case "print-backup":
+		_, _ = fmt.Fprint(os.Stdout, "backup-data")
+		os.Exit(0)
+	case "partial-fail":
+		_, _ = fmt.Fprint(os.Stdout, "partial-backup")
+		os.Exit(7)
+	default:
+		os.Exit(0)
+	}
+}
+
+func helperPgDumpCmd(ctx context.Context, mode string) *exec.Cmd {
+	//nolint:gosec // G204,G702: standard Go test helper re-invoking the test binary itself.
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPgDumperHelperProcess$", "--", mode)
+	cmd.Env = append(os.Environ(), "GO_WANT_PG_DUMPER_HELPER=1")
+	return cmd
+}
 
 func newTestPgDumper(t *testing.T, commandContext func(context.Context, string, ...string) *exec.Cmd) (*PgDumper, sqlmock.Sqlmock) {
 	t.Helper()
@@ -52,7 +84,7 @@ func TestPgDumperHoldsMigrationLockThroughReaderClose(t *testing.T) {
 		require.Equal(t, "pg_dump", name)
 		require.Contains(t, args, "--clean")
 		require.NoError(t, mock.ExpectationsWereMet(), "migration lock must be acquired before pg_dump is created")
-		return exec.CommandContext(ctx, "sh", "-c", "printf backup-data")
+		return helperPgDumpCmd(ctx, "print-backup")
 	})
 	mock = createdMock
 	expectBackupMigrationLock(mock)
@@ -73,7 +105,7 @@ func TestPgDumperHoldsMigrationLockThroughReaderClose(t *testing.T) {
 
 func TestPgDumperReleasesMigrationLockWhenStdoutPipeSetupFails(t *testing.T) {
 	dumper, mock := newTestPgDumper(t, func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, "sh", "-c", "true")
+		cmd := helperPgDumpCmd(ctx, "noop")
 		cmd.Stdout = io.Discard
 		return cmd
 	})
@@ -101,7 +133,7 @@ func TestPgDumperReleasesMigrationLockWhenProcessStartFails(t *testing.T) {
 
 func TestPgDumperReleasesMigrationLockWhenProcessFails(t *testing.T) {
 	dumper, mock := newTestPgDumper(t, func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "sh", "-c", "printf partial-backup; exit 7")
+		return helperPgDumpCmd(ctx, "partial-fail")
 	})
 	expectBackupMigrationLock(mock)
 
@@ -117,7 +149,7 @@ func TestPgDumperReleasesMigrationLockWhenProcessFails(t *testing.T) {
 
 func TestPgDumperReportsUnlockFailureAndDiscardsConnection(t *testing.T) {
 	dumper, mock := newTestPgDumper(t, func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "sh", "-c", "printf backup-data")
+		return helperPgDumpCmd(ctx, "print-backup")
 	})
 	expectBackupMigrationLock(mock)
 
@@ -136,7 +168,7 @@ func TestPgDumperDoesNotStartProcessWhenMigrationLockFails(t *testing.T) {
 	commandCreated := false
 	dumper, mock := newTestPgDumper(t, func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
 		commandCreated = true
-		return exec.CommandContext(ctx, "sh", "-c", "true")
+		return helperPgDumpCmd(ctx, "noop")
 	})
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT pg_try_advisory_lock($1)")).
 		WithArgs(migrationsAdvisoryLockID).

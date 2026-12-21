@@ -1,6 +1,10 @@
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 p-4 sm:p-10">
+    <div
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 p-4 sm:p-10"
+    >
       <div class="mb-3 flex w-full max-w-6xl items-center justify-between text-xs text-gray-300">
         <span>{{ deckTitle }} ({{ currentIndex + 1 }} / {{ slideCount }})</span>
         <div class="flex items-center gap-2">
@@ -125,7 +129,12 @@
             <ul
               v-else-if="slide.bullets?.length"
               class="mt-6 space-y-3 text-base sm:text-2xl"
-              :style="{ color: themeSpec.text }"
+              :style="{
+                color:
+                  slide.layout === 'cover' || slide.layout === 'closing'
+                    ? themeSpec.coverText
+                    : themeSpec.text
+              }"
             >
               <li v-for="(b, bi) in slide.bullets" :key="bi" class="flex items-start gap-3">
                 <span :style="{ color: themeSpec.accent }">•</span>

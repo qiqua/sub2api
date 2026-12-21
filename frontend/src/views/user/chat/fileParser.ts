@@ -56,24 +56,44 @@ function readAsDataUrl(file: File): Promise<string> {
 // 原生 OOXML (.docx / .pptx) ZIP 解压与 XML 文本提取（基于浏览器 DecompressionStream）
 // ============================================================================
 
+const MAX_DECOMPRESSED_ENTRY_BYTES = 32 * 1024 * 1024
+const MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024
+const MAX_OFFICE_PDF_FILE_BYTES = 25 * 1024 * 1024
+const MAX_TEXT_FILE_BYTES = 8 * 1024 * 1024
+
+function assertFileSizeWithinLimit(file: File, maxBytes: number): void {
+  if (file.size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024))
+    throw new Error(`File "${file.name}" exceeds the ${mb} MB browser parsing limit`)
+  }
+}
+
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('当前浏览器环境不支持原生 ZIP 解压')
+    throw new Error('Browser does not support native DecompressionStream')
   }
   const ds = new DecompressionStream('deflate-raw')
   const writer = ds.writable.getWriter()
-  void writer.write(compressed as unknown as BufferSource)
-  void writer.close()
+  void writer.write(compressed as unknown as BufferSource).catch(() => {})
+  void writer.close().catch(() => {})
   const reader = ds.readable.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) {
-      chunks.push(value)
-      total += value.byteLength
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        total += value.byteLength
+        if (total > MAX_DECOMPRESSED_ENTRY_BYTES) {
+          await reader.cancel()
+          throw new Error('Compressed entry exceeds 32 MB safety limit')
+        }
+        chunks.push(value)
+      }
     }
+  } finally {
+    reader.releaseLock()
   }
   const out = new Uint8Array(total)
   let offset = 0
@@ -228,6 +248,7 @@ export async function parseAttachmentFile(
   const ext = getExt(file.name)
 
   if (file.type.startsWith('image/')) {
+    assertFileSizeWithinLimit(file, MAX_IMAGE_FILE_BYTES)
     const dataUrl = await readAsDataUrl(file)
     return {
       id: idFactory('img'),
@@ -240,6 +261,7 @@ export async function parseAttachmentFile(
   }
 
   if (ext === 'pdf' || file.type === 'application/pdf') {
+    assertFileSizeWithinLimit(file, MAX_OFFICE_PDF_FILE_BYTES)
     const parsed = await parsePdfFile(file)
     return {
       id: idFactory('att'),
@@ -255,6 +277,7 @@ export async function parseAttachmentFile(
   }
 
   if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    assertFileSizeWithinLimit(file, MAX_OFFICE_PDF_FILE_BYTES)
     const parsed = await parseDocxFile(file)
     return {
       id: idFactory('att'),
@@ -269,6 +292,7 @@ export async function parseAttachmentFile(
   }
 
   if (ext === 'pptx' || file.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') {
+    assertFileSizeWithinLimit(file, MAX_OFFICE_PDF_FILE_BYTES)
     const parsed = await parsePptxFile(file)
     return {
       id: idFactory('att'),
@@ -284,6 +308,7 @@ export async function parseAttachmentFile(
   }
 
   if (ext === 'xlsx' || ext === 'xls' || file.type.includes('spreadsheet') || file.type.includes('excel')) {
+    assertFileSizeWithinLimit(file, MAX_OFFICE_PDF_FILE_BYTES)
     const parsed = await parseExcelFile(file)
     return {
       id: idFactory('att'),
@@ -299,6 +324,7 @@ export async function parseAttachmentFile(
   }
 
   if (file.type.startsWith('text/') || TEXT_EXTENSIONS.has(ext) || file.type === 'application/json') {
+    assertFileSizeWithinLimit(file, MAX_TEXT_FILE_BYTES)
     const raw = await file.text()
     const clamped = clampText(raw)
     return {

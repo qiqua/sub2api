@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 BPSPoolRepository、ProxyRepository 与会话作用域上下文哈希
+ * [OUTPUT]: 对外提供 BPSExitPool、WithBPSExitSession 及出口节点健康探测、粘性租约与无状态瞬态防泄漏调度能力
+ * [POS]: internal/service 的 BasisPoints 多出口代理池负载均衡与会话隔离核心引擎
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -138,8 +144,9 @@ func (s *bpsNodeState) health(now time.Time) string {
 }
 
 type bpsSession struct {
-	keyID  int64
-	thread [sha256.Size]byte
+	keyID     int64
+	thread    [sha256.Size]byte
+	ephemeral bool
 }
 type bpsSessionContextKey struct{}
 type bpsScope struct {
@@ -154,8 +161,13 @@ type bpsBinding struct {
 
 func WithBPSExitSession(ctx context.Context, keyID int64, thread string) context.Context {
 	var session bpsSession
-	if keyID > 0 && strings.TrimSpace(thread) != "" {
-		session = bpsSession{keyID, sha256.Sum256([]byte(thread))}
+	trimmed := strings.TrimSpace(thread)
+	if keyID > 0 && trimmed != "" {
+		if strings.HasPrefix(trimmed, "transient:") {
+			session = bpsSession{keyID: keyID, ephemeral: true}
+		} else {
+			session = bpsSession{keyID: keyID, thread: sha256.Sum256([]byte(trimmed))}
+		}
 	}
 	return context.WithValue(ctx, bpsSessionContextKey{}, session)
 }
@@ -328,14 +340,16 @@ func (p *BPSExitPool) Acquire(ctx context.Context, account *Account) (*BPSExit, 
 		return nil, ErrBPSPoolStale
 	}
 	var bind *bpsBinding
-	if prev := p.bindings[scope]; prev != nil {
-		c := members[prev.node.id]
-		if cfg != nil && cfg.Mode == "lease" && slices.Contains(cfg.ProxyIDs, prev.node.id) && c.key == prev.node && c.unavailable(now) == "" && p.nodes[c.key].health(now) == "healthy" && now.Before(prev.until) {
-			chosen, bind = c, prev
-		} else if prev.active > 0 {
-			return nil, ErrBPSExitDraining
-		} else {
-			delete(p.bindings, scope)
+	if !session.ephemeral {
+		if prev := p.bindings[scope]; prev != nil {
+			c := members[prev.node.id]
+			if cfg != nil && cfg.Mode == "lease" && slices.Contains(cfg.ProxyIDs, prev.node.id) && c.key == prev.node && c.unavailable(now) == "" && p.nodes[c.key].health(now) == "healthy" && now.Before(prev.until) {
+				chosen, bind = c, prev
+			} else if prev.active > 0 {
+				return nil, ErrBPSExitDraining
+			} else {
+				delete(p.bindings, scope)
+			}
 		}
 	}
 	if cfg != nil && chosen.url == "" {
@@ -353,7 +367,14 @@ func (p *BPSExitPool) Acquire(ctx context.Context, account *Account) (*BPSExit, 
 		if best == nil {
 			return nil, ErrBPSNoHealthyExit
 		}
-		if cfg.Mode == "lease" {
+		if cfg.Mode == "lease" && !session.ephemeral {
+			if len(p.bindings) >= 2048 {
+				for k, v := range p.bindings {
+					if v == nil || (v.active == 0 && !now.Before(v.until)) {
+						delete(p.bindings, k)
+					}
+				}
+			}
 			bind = &bpsBinding{node: chosen.key, until: now.Add(time.Duration(cfg.LeaseSeconds) * time.Second)}
 			p.bindings[scope] = bind
 		}

@@ -113,13 +113,14 @@
 
       <!-- Settings Dialog (hidden in fullscreen mode) -->
       <template v-if="!isFullscreen">
-        <OpsSettingsDialog :show="showSettingsDialog" @close="showSettingsDialog = false" @saved="onSettingsSaved" />
+        <OpsSettingsDialog v-if="mountedSettingsDialog" :show="showSettingsDialog" @close="showSettingsDialog = false" @saved="onSettingsSaved" />
 
         <BaseDialog :show="showAlertRulesCard" :title="t('admin.ops.alertRules.title')" width="extra-wide" @close="showAlertRulesCard = false">
-          <OpsAlertRulesCard />
+          <OpsAlertRulesCard v-if="mountedAlertRulesCard" />
         </BaseDialog>
 
         <OpsErrorDetailsModal
+          v-if="mountedErrorDetails"
           :show="showErrorDetails"
           :time-range="timeRange"
           :custom-start-time="customStartTime"
@@ -132,9 +133,10 @@
           @openErrorDetail="openError"
         />
 
-        <OpsErrorDetailModal v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="errorDetailsType" :back-to-list="detailReturnTarget !== null" @back="handleBackToList" />
+        <OpsErrorDetailModal v-if="mountedErrorModal" v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="errorDetailsType" :back-to-list="detailReturnTarget !== null" @back="handleBackToList" />
 
         <OpsRequestDetailsModal
+          v-if="mountedRequestDetails"
           v-model="showRequestDetails"
           :time-range="timeRange"
           :preset="requestDetailsPreset"
@@ -183,8 +185,9 @@ import OpsAlertEventsCard from './components/OpsAlertEventsCard.vue'
 import OpsOpenAITokenStatsCard from './components/OpsOpenAITokenStatsCard.vue'
 import OpsSystemLogTable from './components/OpsSystemLogTable.vue'
 import type { OpsRequestDetailsPreset } from './components/OpsRequestDetailsModal.vue'
-import OpsAlertRulesCard from './components/OpsAlertRulesCard.vue'
+import { useLazyModalMount } from '@/composables/useLazyModalMount'
 
+const OpsAlertRulesCard = defineAsyncComponent(() => import('./components/OpsAlertRulesCard.vue'))
 const OpsErrorDetailModal = defineAsyncComponent(() => import('./components/OpsErrorDetailModal.vue'))
 const OpsErrorDetailsModal = defineAsyncComponent(() => import('./components/OpsErrorDetailsModal.vue'))
 const OpsRequestDetailsModal = defineAsyncComponent(() => import('./components/OpsRequestDetailsModal.vue'))
@@ -406,6 +409,12 @@ const showSettingsDialog = ref(false)
 const showAlertRulesCard = ref(false)
 
 applyRouteQueryToState()
+
+const mountedErrorModal = useLazyModalMount(showErrorModal)
+const mountedErrorDetails = useLazyModalMount(showErrorDetails)
+const mountedRequestDetails = useLazyModalMount(showRequestDetails)
+const mountedSettingsDialog = useLazyModalMount(showSettingsDialog)
+const mountedAlertRulesCard = useLazyModalMount(showAlertRulesCard)
 
 // Auto refresh settings
 const showAlertEvents = ref(true)

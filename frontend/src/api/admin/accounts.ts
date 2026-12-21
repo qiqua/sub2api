@@ -611,6 +611,9 @@ export interface AccountHealthCheckFilters {
   group?: string
   search?: string
   privacy_mode?: string
+  usage_window?: string
+  plan_type?: string
+  iq_status?: string
   sort_by?: string
   sort_order?: 'asc' | 'desc'
 }
@@ -670,6 +673,9 @@ export interface AccountInspectionFilters {
   group?: string
   search?: string
   privacy_mode?: string
+  usage_window?: string
+  plan_type?: string
+  iq_status?: string
 }
 
 export interface AccountInspectionSettings {

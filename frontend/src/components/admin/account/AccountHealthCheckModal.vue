@@ -1,9 +1,3 @@
-<!--
- * [INPUT]: 依赖 adminAPI.accounts 巡检接口、BaseDialog 与 AccountsView 传入的列表筛选快照及勾选 ID
- * [OUTPUT]: 对外提供 Auth Files 后台健康巡检弹窗组件及 close/changed 事件
- * [POS]: 位于 components/admin/account 的批量健康巡检控制台，维护巡检游标、删除保护规则、处置错误明细与实时日志轮询
- * [PROTOCOL]: Update this header on change, then check GEMINI.md
--->
 <template>
   <BaseDialog
     :show="show"
@@ -346,6 +340,18 @@ import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import {
+  formatInspectionActionLabel as actionLabel,
+  formatInspectionCategoryLabel as categoryLabel,
+  formatInspectionClock as formatClock,
+  formatInspectionTime as formatTime,
+  hasActiveInspectionFilters as hasActiveFilters,
+  inspectionCategoryPillClass as categoryPillClass,
+  inspectionFiltersEqual as filtersEqual,
+  inspectionLogLineClass as logLineClass,
+  normalizeInspectionSettings,
+  sanitizeInspectionFilters as sanitizeFilters
+} from './accountHealthCheckHelpers'
 import type {
   AccountHealthCheckFilters,
   AccountInspectionResult,
@@ -474,7 +480,10 @@ const filterSummary = computed(() => {
     f.status ? `状态=${f.status}` : '',
     f.group ? `分组=${f.group}` : '',
     f.search ? `搜索=${f.search}` : '',
-    f.privacy_mode ? `隐私=${f.privacy_mode}` : ''
+    f.privacy_mode ? `隐私=${f.privacy_mode}` : '',
+    f.plan_type ? `套餐=${f.plan_type}` : '',
+    f.usage_window ? `额度窗口=${f.usage_window}` : '',
+    f.iq_status ? `智商=${f.iq_status}` : ''
   ].filter(Boolean)
   return parts.length > 0 ? parts.join('，') : '全部账号'
 })
@@ -527,11 +536,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => stopPolling())
-
-const hasActiveFilters = (filters?: AccountInspectionSettings['filters']) => {
-  if (!filters) return false
-  return Boolean(filters.platform || filters.type || filters.status || filters.group || filters.search || filters.privacy_mode)
-}
 
 const loadStatus = async () => {
   loading.value = true
@@ -609,11 +613,15 @@ const stop = async () => {
   }
 }
 
-const startPolling = () => {
-  stopPolling()
-  pollTimer = window.setInterval(async () => {
+let pollingActive = false
+
+const scheduleNextPoll = () => {
+  if (!pollingActive) return
+  pollTimer = window.setTimeout(async () => {
+    if (!pollingActive) return
     try {
       const next = await adminAPI.accounts.getInspectionStatus()
+      if (!pollingActive) return
       const wasRunning = running.value
       status.value = next
       if (next.running || wasRunning) {
@@ -622,131 +630,36 @@ const startPolling = () => {
       if (wasRunning && !next.running) {
         stopPolling()
         emit('changed')
+        return
       }
     } catch (error) {
       console.error('Failed to poll account inspection status:', error)
     }
+    if (pollingActive && running.value) {
+      scheduleNextPoll()
+    }
   }, 2000)
 }
 
+const startPolling = () => {
+  stopPolling()
+  pollingActive = true
+  scheduleNextPoll()
+}
+
 const stopPolling = () => {
+  pollingActive = false
   if (pollTimer !== undefined) {
-    window.clearInterval(pollTimer)
+    window.clearTimeout(pollTimer)
     pollTimer = undefined
   }
 }
 
-const normalizedSettings = (): AccountInspectionSettings => ({
-  ...form,
-  filters: sanitizeFilters(form.filters || {}),
-  model_id: String(form.model_id || '').trim(),
-  low_resource_mode: Boolean(form.low_resource_mode),
-  batch_limit: clampNumber(form.batch_limit, 1, form.low_resource_mode ? 50 : 500, 50),
-  concurrency: clampNumber(form.concurrency, 1, form.low_resource_mode ? 1 : 5, 1),
-  batch_sleep_seconds: clampNumber(form.batch_sleep_seconds, form.low_resource_mode ? 30 : 1, 3600, 30),
-  recheck_after_hours: clampNumber(form.recheck_after_hours, 0, 2160, 168),
-  max_accounts_per_run: clampNumber(form.max_accounts_per_run, 1, 100000, 1000),
-  auto_pause_consecutive_errors: clampNumber(form.auto_pause_consecutive_errors, 1, 100, 3),
-  include_unschedulable: Boolean(form.include_unschedulable),
-  delete_auth_invalid: Boolean(form.delete_auth_invalid),
-  delete_auth_invalid_min_consecutive: clampNumber(form.delete_auth_invalid_min_consecutive, 1, 20, 1),
-  delete_auth_invalid_after_hours: clampNumber(form.delete_auth_invalid_after_hours, 0, 2160, 0),
-  delete_quota_exhausted: Boolean(form.delete_quota_exhausted),
-  delete_quota_exhausted_min_consecutive: clampNumber(form.delete_quota_exhausted_min_consecutive, 1, 20, 1),
-  delete_quota_exhausted_after_hours: clampNumber(form.delete_quota_exhausted_after_hours, 0, 2160, 168),
-  delete_payment_required: Boolean(form.delete_payment_required),
-  delete_payment_required_min_consecutive: clampNumber(form.delete_payment_required_min_consecutive, 1, 20, 1),
-  delete_payment_required_after_hours: clampNumber(form.delete_payment_required_after_hours, 0, 2160, 168),
-  delete_other_failure: Boolean(form.delete_other_failure),
-  delete_other_failure_min_consecutive: clampNumber(form.delete_other_failure_min_consecutive, 1, 20, 3),
-  delete_other_failure_after_hours: clampNumber(form.delete_other_failure_after_hours, 0, 2160, 168),
-  disable_quota_exhausted: Boolean(form.disable_quota_exhausted),
-  restore_auto_disabled: Boolean(form.restore_auto_disabled),
-  cursor: Number(form.cursor || 0)
-})
-
-const sanitizeFilters = (filters: AccountHealthCheckFilters): AccountInspectionSettings['filters'] => ({
-  platform: filters.platform || '',
-  type: filters.type || '',
-  status: filters.status || '',
-  group: filters.group || '',
-  search: filters.search || '',
-  privacy_mode: filters.privacy_mode || ''
-})
-
-const filtersEqual = (
-  left: AccountInspectionSettings['filters'],
-  right: AccountInspectionSettings['filters']
-) => {
-  return (left.platform || '') === (right.platform || '') &&
-    (left.type || '') === (right.type || '') &&
-    (left.status || '') === (right.status || '') &&
-    (left.group || '') === (right.group || '') &&
-    (left.search || '') === (right.search || '') &&
-    (left.privacy_mode || '') === (right.privacy_mode || '')
-}
-
-const clampNumber = (value: number, min: number, max: number, fallback: number) => {
-  if (!Number.isFinite(value)) return fallback
-  return Math.min(max, Math.max(min, Math.floor(value)))
-}
+const normalizedSettings = (): AccountInspectionSettings => normalizeInspectionSettings(form)
 
 const handleClose = () => {
   stopPolling()
   emit('close')
-}
-
-const categoryLabel = (category: string, httpStatus?: number) => {
-  if (category === 'auth_invalid' && httpStatus === 401) return '401'
-  switch (category) {
-    case 'available': return '正常'
-    case 'rate_limited': return '限流'
-    case 'quota_exhausted': return '额度不足'
-    case 'auth_invalid': return '认证失效'
-    case 'payment_required': return '402'
-    case 'proxy_error': return '代理/网络'
-    case 'model_error': return '模型错误'
-    case 'upstream_error': return '上游错误'
-    case 'config_error': return '配置缺失'
-    case 'unknown_error': return '未知'
-    default: return category || '-'
-  }
-}
-
-const actionLabel = (action: string) => {
-  switch (action) {
-    case 'delete': return '已删除'
-    case 'retain': return '已保留'
-    case 'delete_pending': return '待删除'
-    case 'disable': return '已关闭'
-    case 'restore': return '已恢复'
-    default: return action
-  }
-}
-
-const categoryPillClass = (category: string) => {
-  const base = 'rounded-full px-2.5 py-1 text-xs font-semibold'
-  if (category === 'available') return `${base} bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200`
-  if (category === 'quota_exhausted' || category === 'rate_limited') return `${base} bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-200`
-  if (category === 'auth_invalid') return `${base} bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-200`
-  if (category === 'payment_required') return `${base} bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-200`
-  return `${base} bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-200`
-}
-
-const logLineClass = (level: string) => {
-  if (level === 'error') return 'text-rose-300'
-  if (level === 'warn') return 'text-amber-300'
-  return 'text-emerald-100'
-}
-
-const formatTime = (value?: string) => {
-  if (!value) return '-'
-  return new Date(value).toLocaleString()
-}
-
-const formatClock = (value?: string) => {
-  if (!value) return '--:--:--'
-  return new Date(value).toLocaleTimeString('zh-CN', { hour12: false })
 }
 </script>
 

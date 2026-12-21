@@ -1099,6 +1099,7 @@
     </BaseDialog>
 
     <BulkEditKeysModal
+      v-if="mountedBulkEditModal"
       :show="showBulkEditModal"
       :selected-keys="selectedApiKeys"
       :groups="groups"
@@ -1144,6 +1145,7 @@
 
     <!-- Use Key Modal -->
     <UseKeyModal
+      v-if="mountedUseKeyModal"
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
@@ -1547,7 +1549,9 @@ const columns = computed<Column[]>(() =>
 
 const apiKeys = ref<ApiKey[]>([])
 const selectedIds = ref<number[]>([])
+import { useLazyModalMount } from '@/composables/useLazyModalMount'
 const showBulkEditModal = ref(false)
+const mountedBulkEditModal = useLazyModalMount(showBulkEditModal)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
 
 const handleSelectionChange = (ids: Array<string | number>) => {
@@ -1592,6 +1596,7 @@ const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
+const mountedUseKeyModal = useLazyModalMount(showUseKeyModal)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
 const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')

@@ -43,12 +43,35 @@ func TestPelicanShowcaseRedactionAndSignedRender(t *testing.T) {
 	require.Empty(t, gotItem.GroupName)
 	require.NotEmpty(t, gotItem.RenderURL)
 
-	// 2. Signed render URL serves CSP-isolated HTML & preview freeze shim
+	// 2. Signed render URL serves opaque-origin sandboxed CSP & preview freeze shim
 	renderRec := httptest.NewRecorder()
 	r.ServeHTTP(renderRec, httptest.NewRequest(http.MethodGet, gotItem.RenderURL+"&preview=1", nil))
 	require.Equal(t, http.StatusOK, renderRec.Code)
 	require.Equal(t, pelicanRenderCSP, renderRec.Header().Get("Content-Security-Policy"))
+	require.Contains(t, renderRec.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;")
+	require.Equal(t, "same-origin", renderRec.Header().Get("Cross-Origin-Opener-Policy"))
+	require.Contains(t, renderRec.Header().Get("Cache-Control"), "private")
 	require.Contains(t, renderRec.Body.String(), "data-pelican-thumb")
+
+	// 2b. Unlisted HTML file on disk is blocked on GetHTML (404)
+	r.GET("/api/v1/pelican-showcase/:id/html", h.GetHTML)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "html", "orphan-99.html"), []byte("<html></html>"), 0o600))
+	orphanRec := httptest.NewRecorder()
+	r.ServeHTTP(orphanRec, httptest.NewRequest(http.MethodGet, "/api/v1/pelican-showcase/orphan-99/html", nil))
+	require.Equal(t, http.StatusNotFound, orphanRec.Code)
+
+	listedRec := httptest.NewRecorder()
+	r.ServeHTTP(listedRec, httptest.NewRequest(http.MethodGet, "/api/v1/pelican-showcase/art-1/html", nil))
+	require.Equal(t, http.StatusOK, listedRec.Code)
+
+	// 2c. Chunked Trigger request (ContentLength == -1) still parses JSON body
+	r.POST("/api/v1/admin/pelican-showcase/trigger", h.Trigger)
+	trigRec := httptest.NewRecorder()
+	trigReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/pelican-showcase/trigger", strings.NewReader(`{"model":"unknown-model"}`))
+	trigReq.ContentLength = -1
+	trigReq.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(trigRec, trigReq)
+	require.Equal(t, http.StatusBadRequest, trigRec.Code)
 
 	// 3. Invalid signature rejected with 401
 	badSigRec := httptest.NewRecorder()

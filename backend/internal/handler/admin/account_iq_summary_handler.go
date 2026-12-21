@@ -79,6 +79,12 @@ func (h *AccountHandler) DeleteErrorAccounts(c *gin.Context) {
 		search = search[:100]
 	}
 	privacyMode := strings.TrimSpace(c.Query("privacy_mode"))
+	usageWindow := strings.TrimSpace(c.Query("usage_window"))
+	planType := strings.TrimSpace(c.Query("plan_type"))
+	if len(planType) > 100 {
+		planType = planType[:100]
+	}
+	iqStatus := strings.TrimSpace(c.Query("iq_status"))
 
 	var groupID int64
 	if groupIDStr := strings.TrimSpace(c.Query("group")); groupIDStr != "" {
@@ -95,8 +101,11 @@ func (h *AccountHandler) DeleteErrorAccounts(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	listCtx := service.WithAccountIQStatusFilter(ctx, iqStatus)
+	listCtx = service.WithAccountUsageWindowFilter(listCtx, usageWindow)
+	listCtx = service.WithAccountPlanTypeFilter(listCtx, planType)
 	const batchFetchSize = 10000
-	accounts, _, err := h.adminService.ListAccounts(ctx, 1, batchFetchSize, platform, accountType, service.StatusError, search, groupID, privacyMode, "id", "asc")
+	accounts, _, err := h.adminService.ListAccounts(listCtx, 1, batchFetchSize, platform, accountType, service.StatusError, search, groupID, privacyMode, "id", "asc")
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

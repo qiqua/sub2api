@@ -460,6 +460,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 @/api/channelMonitorV2、RelayPulseMatrix、MonitorTrendChart 与 PelicanShowcaseCard
+ * [OUTPUT]: 渲染 V2 被动流量聚合监控大盘、多维筛选级联与带独立 AbortController 防竞态的明细选项卡
+ * [POS]: views/user 的 V2 渠道状态主视图，由 ChannelStatusView 按需异步加载
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -745,7 +751,7 @@ async function reload(silent = true) {
       loadMetrics(request.signal, id),
     ])
   } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
+    if (!isCanceledRequestError(error)) {
       appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
     }
   } finally {
@@ -757,7 +763,13 @@ async function reload(silent = true) {
   }
 }
 
-/** When only range changes, still refresh dimensions; dimension filters only re-load metrics. */
+function isCanceledRequestError(error: unknown): boolean {
+  const e = error as { name?: string; code?: string } | null
+  return e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED'
+}
+
+let tabController: AbortController | null = null
+let tabSequence = 0
 async function reloadMetricsOnly(silent = true) {
   controller?.abort()
   const request = new AbortController()
@@ -768,7 +780,7 @@ async function reloadMetricsOnly(silent = true) {
   try {
     await loadMetrics(request.signal, id)
   } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
+    if (!isCanceledRequestError(error)) {
       appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
     }
   } finally {
@@ -779,24 +791,33 @@ async function reloadMetricsOnly(silent = true) {
     }
   }
 }
-async function loadTab(signal?: AbortSignal, id = sequence) {
+async function loadTab(signal?: AbortSignal, id?: number) {
+  let effectiveSignal = signal
+  let tabId = ++tabSequence
+  if (!effectiveSignal) {
+    tabController?.abort()
+    const tc = new AbortController()
+    tabController = tc
+    effectiveSignal = tc.signal
+  }
   tabLoading.value = true
   try {
     if (activeTab.value === 'models') {
-      modelRows.value = (await api.getModels(filter.value, isAdmin.value, signal)).items || []
+      modelRows.value = (await api.getModels(filter.value, isAdmin.value, effectiveSignal)).items || []
     } else if (activeTab.value === 'errors') {
-      errorRows.value = (await api.getErrors(filter.value, isAdmin.value, signal)).items || []
+      errorRows.value = (await api.getErrors(filter.value, isAdmin.value, effectiveSignal)).items || []
     } else if (showUserRanking.value) {
-      userRows.value = (await api.getUsers(filter.value, isAdmin.value, signal)).items || []
+      userRows.value = (await api.getUsers(filter.value, isAdmin.value, effectiveSignal)).items || []
     } else {
       userRows.value = []
     }
   } catch (error) {
-    const e = error as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
+    if (isCanceledRequestError(error)) return
     appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.detailLoadFailed')))
   } finally {
-    if (id === sequence) tabLoading.value = false
+    if (tabId === tabSequence && (id === undefined || id === sequence)) {
+      tabLoading.value = false
+    }
   }
 }
 function setRange(value: MonitorRange) {
@@ -930,6 +951,7 @@ watch(showUserRanking, (allowed) => {
 onMounted(() => void reload(false))
 onBeforeUnmount(() => {
   controller?.abort()
+  tabController?.abort()
   if (autoRefreshTimer) window.clearInterval(autoRefreshTimer)
 })
 </script>

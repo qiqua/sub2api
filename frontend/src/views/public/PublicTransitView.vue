@@ -37,12 +37,21 @@
       </div>
 
       <div v-else-if="error" class="rounded-lg border border-red-200 bg-red-50 p-6 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
-        <div class="flex items-start gap-3">
-          <Icon name="exclamationCircle" size="lg" class="mt-0.5" />
-          <div>
-            <h2 class="text-base font-semibold">{{ t('publicTransit.disabledTitle') }}</h2>
-            <p class="mt-1 text-sm">{{ t('publicTransit.disabledDesc') }}</p>
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex items-start gap-3">
+            <Icon name="exclamationCircle" size="lg" class="mt-0.5 shrink-0" />
+            <div>
+              <h2 class="text-base font-semibold">
+                {{ errorNotFound ? t('publicTransit.disabledTitle') : t('common.error') }}
+              </h2>
+              <p class="mt-1 text-sm">
+                {{ errorNotFound ? t('publicTransit.disabledDesc') : error }}
+              </p>
+            </div>
           </div>
+          <button v-if="!errorNotFound" type="button" class="btn btn-secondary btn-sm" @click="loadInitialSnapshot">
+            {{ t('common.refresh') }}
+          </button>
         </div>
       </div>
 
@@ -567,10 +576,13 @@ async function copy(value: string) {
   await copyToClipboard(value)
 }
 
-onMounted(async () => {
+const errorNotFound = ref(false)
+
+async function loadInitialSnapshot() {
   const reqSeq = ++passiveRequestSeq
   loading.value = true
   error.value = ''
+  errorNotFound.value = false
   passiveError.value = ''
   const previewCacheBust = adminPreview.value ? Date.now() : undefined
   try {
@@ -583,14 +595,21 @@ onMounted(async () => {
     if ('passive_monitoring' in result) {
       passiveSnapshot.value = result
     }
-  } catch (reason) {
+  } catch (reason: unknown) {
     if (reqSeq !== passiveRequestSeq) return
+    const status = (reason as { response?: { status?: number }; status?: number })?.response?.status
+      ?? (reason as { status?: number })?.status
+    errorNotFound.value = status === 404 || status === 403
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
     if (reqSeq === passiveRequestSeq) {
       loading.value = false
     }
   }
+}
+
+onMounted(() => {
+  void loadInitialSnapshot()
 })
 </script>
 

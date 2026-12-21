@@ -20,6 +20,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -91,6 +92,7 @@ type priceCatalogRuntime struct {
 	db       *sql.DB
 	revision int64
 	managed  bool
+	checkMu  sync.Mutex
 }
 
 func (s *PricingService) catalogManaged() bool {
@@ -167,9 +169,18 @@ func (s *PricingService) installPriceCatalog(st *catalogState) {
 		return
 	}
 	prices := make(map[string]*LiteLLMModelPricing, len(st.Active.Base)+len(st.Active.Synced))
-	for _, layer := range []catalogCards{st.Active.Base, st.Active.Synced, st.Manual} {
+	for name, c := range st.Active.Base {
+		prices[name] = c.price()
+	}
+	for _, layer := range []catalogCards{st.Active.Synced, st.Manual} {
 		for name, c := range layer {
-			prices[name] = c.price()
+			p := c.price()
+			if prev := prices[name]; prev != nil && p.LongContextInputTokenThreshold == 0 && prev.LongContextInputTokenThreshold > 0 {
+				p.LongContextInputTokenThreshold = prev.LongContextInputTokenThreshold
+				p.LongContextInputCostMultiplier = prev.LongContextInputCostMultiplier
+				p.LongContextOutputCostMultiplier = prev.LongContextOutputCostMultiplier
+			}
+			prices[name] = p
 		}
 	}
 	s.mu.Lock()
@@ -177,9 +188,14 @@ func (s *PricingService) installPriceCatalog(st *catalogState) {
 	if st.Revision <= s.catalog.revision {
 		return
 	}
+	warnDroppedLongContextLadders(s.pricingData, prices)
 	s.pricingData = prices
 	s.catalog.managed = true
 	s.catalog.revision = st.Revision
+	if st.Hash != "" {
+		s.localHash = st.Hash
+	}
+	s.lastUpdated = time.Now()
 }
 
 func (s *PricingService) refreshPriceCatalog(ctx context.Context) error {
@@ -224,13 +240,22 @@ func (s *PricingService) startPriceCatalogWorker() {
 				return
 			case now := <-tick.C:
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				done := make(chan struct{})
+				go func() {
+					select {
+					case <-s.stopCh:
+						cancel()
+					case <-done:
+					}
+				}()
 				err := s.refreshPriceCatalog(ctx)
 				if err == nil && s.cfg != nil && !now.Before(nextCheck) {
 					nextCheck = now.Add(time.Minute)
 					err = s.checkCatalogIfDue(ctx)
 				}
+				close(done)
 				cancel()
-				if err != nil {
+				if err != nil && !errors.Is(err, context.Canceled) {
 					logger.LegacyPrintf("service.pricing", "[Pricing] Catalog refresh: %v", err)
 				}
 			}
@@ -412,6 +437,15 @@ func (s *PricingService) ConfigurePriceCatalog(ctx context.Context, revision, ac
 }
 
 func (s *PricingService) CheckPriceCatalog(ctx context.Context, revision, actor int64) error {
+	if !s.catalog.checkMu.TryLock() {
+		return invalidCatalog("A price catalog check is already in progress.")
+	}
+	defer s.catalog.checkMu.Unlock()
+
+	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	ctx = checkCtx
+
 	st, err := s.editableCatalog(ctx, revision)
 	if err != nil {
 		return err
@@ -536,6 +570,12 @@ func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit
 		c.OutputCostPerToken = *edit.Output / 1e6
 		c.CacheReadInputTokenCost = *edit.Read / 1e6
 		c.CacheCreationInputTokenCost = *edit.Write / 1e6
+		c.CacheCreationInputTokenCostAbove1hr = 0
+		c.CacheCreationInputTokenCost12h = nil
+		c.InputCostPerTokenPriority = 0
+		c.OutputCostPerTokenPriority = 0
+		c.CacheCreationInputTokenCostPriority = 0
+		c.CacheReadInputTokenCostPriority = 0
 		c.LiteLLMProvider = strings.TrimSpace(edit.Provider)
 		if c.Mode == "" {
 			c.Mode = "chat"

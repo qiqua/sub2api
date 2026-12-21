@@ -30,7 +30,18 @@ func NewPublicTransitHandler(publicTransitService *service.PublicTransitService)
 	return &PublicTransitHandler{publicTransitService: publicTransitService}
 }
 
+func (h *PublicTransitHandler) ensureReady(c *gin.Context) bool {
+	if h == nil || h.publicTransitService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Public snapshot unavailable")
+		return false
+	}
+	return true
+}
+
 func (h *PublicTransitHandler) Discovery(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	payload, err := h.publicTransitService.Discovery(c.Request.Context(), requestBaseURL(c))
 	if err != nil {
 		publicTransitError(c, err)
@@ -40,6 +51,9 @@ func (h *PublicTransitHandler) Discovery(c *gin.Context) {
 }
 
 func (h *PublicTransitHandler) Snapshot(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	payload, err := h.publicTransitService.Snapshot(c.Request.Context(), requestBaseURL(c))
 	if err != nil {
 		publicTransitError(c, err)
@@ -49,6 +63,9 @@ func (h *PublicTransitHandler) Snapshot(c *gin.Context) {
 }
 
 func (h *PublicTransitHandler) SnapshotAuto(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	payload, err := h.publicTransitService.SnapshotAuto(c.Request.Context(), requestBaseURL(c), c.Query("range"))
 	if err != nil {
 		publicTransitError(c, err)
@@ -58,6 +75,9 @@ func (h *PublicTransitHandler) SnapshotAuto(c *gin.Context) {
 }
 
 func (h *PublicTransitHandler) SnapshotV2(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	payload, err := h.publicTransitService.SnapshotV2Range(c.Request.Context(), requestBaseURL(c), c.Query("range"))
 	if err != nil {
 		publicTransitError(c, err)
@@ -71,10 +91,13 @@ func requestBaseURL(c *gin.Context) string {
 		return ""
 	}
 	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+	if c.Request.TLS != nil || strings.EqualFold(strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")), "https") {
 		scheme = "https"
 	}
-	host := c.Request.Host
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" || strings.ContainsAny(host, "/\\ \t\r\n@") {
+		return ""
+	}
 	u, err := url.Parse(scheme + "://" + host)
 	if err != nil || u.User != nil || u.Host != host || u.Hostname() == "" || (u.Port() != "" && len(u.Port()) > 5) {
 		return ""

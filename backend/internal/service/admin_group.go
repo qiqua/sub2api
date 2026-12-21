@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 GroupRepository、APIKeyRepository、UserRepository、UserSubscriptionRepository 与 Ent 事务客户端
+ * [OUTPUT]: 实现 AdminService 的分组管理、复合路由校验、模型白名单归一化及 API Key 分组/自动路由原子改绑
+ * [POS]: internal/service 的管理面分组与密钥路由策略编排核心，保障改绑时路由模式与数据库状态一致
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -1449,7 +1455,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 			if addErr := s.userRepo.AddGroupToAllowedGroups(opCtx, apiKey.UserID, gid); addErr != nil {
 				return nil, fmt.Errorf("add group to user allowed groups: %w", addErr)
 			}
-			if err := s.apiKeyRepo.Update(opCtx, apiKey, APIKeyUpdateFields{GroupID: true}); err != nil {
+			if err := s.apiKeyRepo.Update(opCtx, apiKey, APIKeyUpdateFields{GroupID: true, RoutingMode: true, AutoRouteGroupIDs: true}); err != nil {
 				return nil, fmt.Errorf("update api key: %w", err)
 			}
 			if tx != nil {
@@ -1473,7 +1479,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 	}
 
 	// 非专属分组 / 解绑：无需事务，单步更新即可
-	if err := s.apiKeyRepo.Update(ctx, apiKey, APIKeyUpdateFields{GroupID: true}); err != nil {
+	if err := s.apiKeyRepo.Update(ctx, apiKey, APIKeyUpdateFields{GroupID: true, RoutingMode: true, AutoRouteGroupIDs: true}); err != nil {
 		return nil, fmt.Errorf("update api key: %w", err)
 	}
 

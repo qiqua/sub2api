@@ -70,7 +70,8 @@ function injectPublicSettings(backendUrl: string): Plugin {
           if (response.ok) {
             const data = await response.json()
             if (data.code === 0 && data.data) {
-              const script = `<script>window.__APP_CONFIG__=${JSON.stringify(data.data)};</script>`
+              const safeJson = JSON.stringify(data.data).replace(/</g, '\\u003c')
+              const script = `<script>window.__APP_CONFIG__=${safeJson};</script>`
               return injectBranding(html, data.data).replace('</head>', `${script}\n</head>`)
             }
           }
@@ -112,7 +113,8 @@ export default defineConfig(({ mode }) => {
          * 手动分包配置
          * 分离第三方库并按功能合并应用代码，避免循环依赖
          */
-        manualChunks(id: string) {
+        manualChunks(rawId: string) {
+          const id = rawId.replace(/\\/g, '/')
           if (id.includes('node_modules')) {
             // Vue 核心库
             if (
@@ -124,7 +126,7 @@ export default defineConfig(({ mode }) => {
               return 'vendor-vue'
             }
 
-            // Excel 导出库体量较大，仅在管理端导出报表时按需异步加载
+            // Excel 导出库体量较大，仅在管理端导出报表与对话解析时按需异步加载
             if (id.includes('/xlsx/')) {
               return 'vendor-xlsx'
             }
@@ -147,6 +149,23 @@ export default defineConfig(({ mode }) => {
             // Stripe 仅在支付流程中按需加载，避免进入首页公共依赖。
             if (id.includes('/@stripe/stripe-js/')) {
               return 'vendor-stripe'
+            }
+
+            // 按需路由专属重型库独立成包，避免进入首屏 vendor-misc
+            if (id.includes('/@airwallex/')) {
+              return 'vendor-airwallex'
+            }
+            if (id.includes('/marked/') || id.includes('/dompurify/')) {
+              return 'vendor-markdown'
+            }
+            if (id.includes('/qrcode/')) {
+              return 'vendor-qrcode'
+            }
+            if (id.includes('/driver.js/')) {
+              return 'vendor-driver'
+            }
+            if (id.includes('/@lobehub/')) {
+              return 'vendor-icons'
             }
 
             // 其他小型第三方库合并

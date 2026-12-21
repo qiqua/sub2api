@@ -13,9 +13,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"golang.org/x/sync/singleflight"
 )
 
 // ============================================================================
@@ -32,6 +34,13 @@ const (
 	PublicTransitPagePath       = "/public/transit"
 )
 
+type publicTransitCacheEntry struct {
+	value     any
+	expiresAt time.Time
+}
+
+const publicTransitCacheTTL = 15 * time.Second
+
 // PublicTransitService 聚合只读白名单公开快照，严禁直接暴露内部鉴权端点与私有标识。
 type PublicTransitService struct {
 	channelService *ChannelService
@@ -42,6 +51,10 @@ type PublicTransitService struct {
 	usageRepo      UsageLogRepository
 	passiveRepo    PublicTransitPassiveMonitorRepository
 	monitorV2      *ChannelMonitorV2Service
+
+	cacheMu sync.RWMutex
+	cache   map[string]publicTransitCacheEntry
+	sf      singleflight.Group
 }
 
 func NewPublicTransitService(
@@ -138,15 +151,73 @@ func (s *PublicTransitService) PageEnabled(ctx context.Context) bool {
 	return s.settingService.GetPublicTransitRuntime(ctx).PageEnabled
 }
 
+func (s *PublicTransitService) cachedOrLoad(key string, load func() (any, error)) (any, error) {
+	now := time.Now()
+	s.cacheMu.RLock()
+	if entry, ok := s.cache[key]; ok && now.Before(entry.expiresAt) {
+		s.cacheMu.RUnlock()
+		return entry.value, nil
+	}
+	s.cacheMu.RUnlock()
+
+	val, err, _ := s.sf.Do(key, func() (any, error) {
+		nowInner := time.Now()
+		s.cacheMu.RLock()
+		if entry, ok := s.cache[key]; ok && nowInner.Before(entry.expiresAt) {
+			s.cacheMu.RUnlock()
+			return entry.value, nil
+		}
+		s.cacheMu.RUnlock()
+
+		loaded, loadErr := load()
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		s.cacheMu.Lock()
+		if s.cache == nil {
+			s.cache = make(map[string]publicTransitCacheEntry, 8)
+		}
+		if len(s.cache) >= 64 {
+			for k, v := range s.cache {
+				if !nowInner.Before(v.expiresAt) {
+					delete(s.cache, k)
+				}
+			}
+			if len(s.cache) >= 64 {
+				clear(s.cache)
+			}
+		}
+		s.cache[key] = publicTransitCacheEntry{
+			value:     loaded,
+			expiresAt: nowInner.Add(publicTransitCacheTTL),
+		}
+		s.cacheMu.Unlock()
+		return loaded, nil
+	})
+	return val, err
+}
+
+func publicTransitRuntimeCacheKey(prefix, baseURL, extra string, rt PublicTransitRuntime) string {
+	return fmt.Sprintf("%s|%s|%s|page=%t|mon=%t|mode=%s", prefix, baseURL, extra, rt.PageEnabled, rt.Monitor.Enabled, rt.Monitor.Mode)
+}
+
 func (s *PublicTransitService) SnapshotAuto(ctx context.Context, baseURL, rawRange string) (any, error) {
+	if s == nil || s.settingService == nil {
+		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
+	}
 	runtime := s.settingService.GetPublicTransitRuntime(ctx)
 	if !runtime.APIEnabled {
 		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
 	}
 	if runtime.Monitor.PassiveAggregationAllowed() {
-		return s.snapshotV2(ctx, baseURL, rawRange, runtime)
+		period := string(normalizePublicTransitPassiveRange(rawRange))
+		return s.cachedOrLoad(publicTransitRuntimeCacheKey("v2", baseURL, period, runtime), func() (any, error) {
+			return s.snapshotV2(ctx, baseURL, period, runtime)
+		})
 	}
-	return s.snapshot(ctx, baseURL, runtime)
+	return s.cachedOrLoad(publicTransitRuntimeCacheKey("v1", baseURL, "", runtime), func() (any, error) {
+		return s.snapshot(ctx, baseURL, runtime)
+	})
 }
 
 type PublicTransitDiscovery struct {
@@ -349,6 +420,9 @@ type PublicTransitEndpoints struct {
 // ============================================================================
 
 func (s *PublicTransitService) Discovery(ctx context.Context, baseURL string) (*PublicTransitDiscovery, error) {
+	if s == nil || s.settingService == nil {
+		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
+	}
 	runtime := s.settingService.GetPublicTransitRuntime(ctx)
 	if !runtime.APIEnabled {
 		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
@@ -378,14 +452,27 @@ func (s *PublicTransitService) Discovery(ctx context.Context, baseURL string) (*
 }
 
 func (s *PublicTransitService) Snapshot(ctx context.Context, baseURL string) (*PublicTransitSnapshot, error) {
+	if s == nil || s.settingService == nil {
+		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
+	}
 	runtime := s.settingService.GetPublicTransitRuntime(ctx)
 	if !runtime.APIEnabled {
 		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
 	}
-	return s.snapshot(ctx, baseURL, runtime)
+	val, err := s.cachedOrLoad(publicTransitRuntimeCacheKey("v1", baseURL, "", runtime), func() (any, error) {
+		return s.snapshot(ctx, baseURL, runtime)
+	})
+	if err != nil {
+		return nil, err
+	}
+	snap, _ := val.(*PublicTransitSnapshot)
+	return snap, nil
 }
 
 func (s *PublicTransitService) snapshot(ctx context.Context, baseURL string, runtime PublicTransitRuntime) (*PublicTransitSnapshot, error) {
+	if s.paymentConfig == nil || s.channelService == nil || s.groupRepo == nil {
+		return nil, fmt.Errorf("public transit dependencies not initialized")
+	}
 	publicSettings, err := s.settingService.GetPublicSettings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load public settings: %w", err)

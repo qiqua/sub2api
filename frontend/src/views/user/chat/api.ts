@@ -4,6 +4,7 @@
  * [POS]: views/user/chat 的网关协议通信层，严格遵守用户密钥分组权限与计费链路
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { i18n } from '@/i18n'
 import {
   formatFileAttachmentsForPrompt,
   isImageAttachment,
@@ -225,9 +226,17 @@ export async function streamChatCompletion(
   const contentType = resp.headers.get('content-type') || ''
   if (!resp.body || contentType.includes('application/json')) {
     const data = await resp.json()
+    if (data?.error) {
+      throw new Error(typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error))
+    }
     const choice = data?.choices?.[0]?.message || {}
     const content = typeof choice.content === 'string' ? choice.content : ''
-    const reasoning = typeof choice.reasoning_content === 'string' ? choice.reasoning_content : ''
+    const reasoning =
+      typeof choice.reasoning_content === 'string'
+        ? choice.reasoning_content
+        : typeof choice.reasoning === 'string'
+          ? choice.reasoning
+          : ''
     const usage = data?.usage as ChatMessageUsage | undefined
     const elapsedMs = Date.now() - startedAt
     opts.onDelta({ content, reasoning, usage })
@@ -247,54 +256,67 @@ export async function streamChatCompletion(
     if (!line || !line.startsWith('data:')) return
     const payloadStr = line.slice(5).trim()
     if (!payloadStr || payloadStr === '[DONE]') return
+    let evt: Record<string, any> | null = null
     try {
-      const evt = JSON.parse(payloadStr)
-      if (evt?.usage) {
-        finalUsage = evt.usage
-      }
-      const delta = evt?.choices?.[0]?.delta
-      if (!delta) {
-        if (evt?.usage) opts.onDelta({ usage: finalUsage })
-        return
-      }
-      const rText =
-        typeof delta.reasoning_content === 'string'
-          ? delta.reasoning_content
-          : typeof delta.reasoning === 'string'
-            ? delta.reasoning
-            : ''
-      const cText = typeof delta.content === 'string' ? delta.content : ''
-      if (rText || cText || evt?.usage) {
-        if ((rText || cText) && ttftMs === undefined) {
-          ttftMs = Date.now() - startedAt
-        }
-        fullReasoning += rText
-        fullContent += cText
-        opts.onDelta({
-          content: cText || undefined,
-          reasoning: rText || undefined,
-          usage: finalUsage
-        })
-      }
+      evt = JSON.parse(payloadStr)
     } catch {
       // 忽略心跳与非 JSON SSE 片段
+      return
+    }
+    if (evt?.error) {
+      const msg = typeof evt.error === 'string' ? evt.error : evt.error.message || JSON.stringify(evt.error)
+      throw new Error(msg)
+    }
+    if (evt?.usage) {
+      finalUsage = evt.usage
+    }
+    const delta = evt?.choices?.[0]?.delta
+    if (!delta) {
+      if (evt?.usage) opts.onDelta({ usage: finalUsage })
+      return
+    }
+    const rText =
+      typeof delta.reasoning_content === 'string'
+        ? delta.reasoning_content
+        : typeof delta.reasoning === 'string'
+          ? delta.reasoning
+          : ''
+    const cText = typeof delta.content === 'string' ? delta.content : ''
+    if (rText || cText || evt?.usage) {
+      if ((rText || cText) && ttftMs === undefined) {
+        ttftMs = Date.now() - startedAt
+      }
+      fullReasoning += rText
+      fullContent += cText
+      opts.onDelta({
+        content: cText || undefined,
+        reasoning: rText || undefined,
+        usage: finalUsage
+      })
     }
   }
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let nlIdx = buffer.indexOf('\n')
-    while (nlIdx !== -1) {
-      const line = buffer.slice(0, nlIdx)
-      buffer = buffer.slice(nlIdx + 1)
-      processLine(line)
-      nlIdx = buffer.indexOf('\n')
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let nlIdx = buffer.indexOf('\n')
+      while (nlIdx !== -1) {
+        const line = buffer.slice(0, nlIdx)
+        buffer = buffer.slice(nlIdx + 1)
+        processLine(line)
+        nlIdx = buffer.indexOf('\n')
+      }
     }
-  }
-  if (buffer.trim()) {
-    processLine(buffer)
+    buffer += decoder.decode()
+    if (buffer.trim()) {
+      for (const tailLine of buffer.split('\n')) {
+        processLine(tailLine)
+      }
+    }
+  } finally {
+    reader.releaseLock()
   }
 
   return {
@@ -310,11 +332,21 @@ export async function streamChatCompletion(
 // 原生生图与参考图编辑（/v1/images/generations 与 /v1/images/edits）
 // ============================================================================
 
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, b64] = dataUrl.split(',')
+async function imageSourceToBlob(source: string, signal?: AbortSignal): Promise<Blob> {
+  if (/^https?:\/\//i.test(source) || source.startsWith('blob:')) {
+    const resp = await fetch(source, { signal })
+    if (!resp.ok) {
+      throw new Error(`Failed to load reference image (HTTP ${resp.status})`)
+    }
+    return await resp.blob()
+  }
+  const [header, b64] = source.split(',')
+  if (!b64) {
+    throw new Error('Invalid reference image data URL')
+  }
   const mimeMatch = header.match(/data:([^;]+);/)
   const mime = mimeMatch?.[1] || 'image/png'
-  const bin = atob(b64 || '')
+  const bin = atob(b64)
   const arr = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) {
     arr[i] = bin.charCodeAt(i)
@@ -347,10 +379,10 @@ export async function generateOrEditImage(opts: GenerateImageOptions): Promise<G
     form.append('n', '1')
     const refs = refImgs.slice(0, 4)
     if (refs.length === 1) {
-      form.append('image', dataUrlToBlob(refs[0].dataUrl), refs[0].name || 'image.png')
+      form.append('image', await imageSourceToBlob(refs[0].dataUrl, opts.signal), refs[0].name || 'image.png')
     } else {
       for (const att of refs) {
-        form.append('image[]', dataUrlToBlob(att.dataUrl), att.name || 'image.png')
+        form.append('image[]', await imageSourceToBlob(att.dataUrl, opts.signal), att.name || 'image.png')
       }
     }
     resp = await fetch(`${getGatewayV1Base()}/images/edits`, {
@@ -388,7 +420,7 @@ export async function generateOrEditImage(opts: GenerateImageOptions): Promise<G
     ? payload.data
     : []
   if (items.length === 0) {
-    throw new Error('未返回图片数据，请重试')
+    throw new Error(String(i18n.global.t('chatStudio.ppt.errNoImage')))
   }
 
   const elapsedMs = Date.now() - startedAt
@@ -420,7 +452,7 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
   if (start === -1 || end === -1 || end <= start) {
-    throw new Error('模型返回格式异常，未能解析出有效的 PPT 大纲 JSON')
+    throw new Error(String(i18n.global.t('chatStudio.ppt.errInvalidJson')))
   }
   return JSON.parse(cleaned.slice(start, end + 1))
 }
@@ -607,7 +639,14 @@ export async function generatePptDeck(opts: GeneratePptOptions): Promise<PptDeck
     for (let i = 0; i < candidates.length; i++) {
       if (opts.signal?.aborted) break
       const { slide } = candidates[i]
-      opts.onStatus?.(`正在用 ${opts.imageModel} 绘制配图（${i + 1}/${candidates.length}）…`)
+      opts.onStatus?.(
+        String(
+          i18n.global.t('chatStudio.ppt.statusIllustrating', {
+            current: i + 1,
+            total: candidates.length
+          })
+        )
+      )
       try {
         const imgs = await generateOrEditImage({
           apiKey: opts.apiKey,

@@ -3,12 +3,12 @@
 
 Member list
 package.json: 前端依赖契约、i18n 完整性测试、ESLint 静态检查、vue-tsc 类型检查与 Vite 构建脚本
-vite.config.ts: 配置开发态公开设置注入、API 代理与 Rollup 分包策略（独立拆分 vendor-xlsx 等按需大依赖）
-src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边栏折叠宽度契约
+vite.config.ts: 配置开发态安全转义公开设置注入、API 代理与跨平台路径归一 Rollup 按需分包策略
+src/style.css: 定义全局设计令牌、AppLayout 滚动所有权契约（app-page-scroll / app-page-fixed）与深浅色主题样式
 src/api/: HTTP 接口客户端分层（含 admin/accounts.ts、admin/priceCatalog.ts、publicTransit.ts 等）
-src/i18n/: 中英双语本地化运行时，将公共/用户端 core 词条与管理后台 adminLazy 词条按路由域按需拆分加载
+src/i18n/: 中英双语本地化运行时（含隐私沙箱安全存储守卫），按路由域拆分 core 与 adminLazy 词条
 src/router/index.ts: 注册公共页、用户工作台、AI Studio 与管理后台路由守卫、简易模式拦截及管理端词条预加载
-src/composables/useLazyModalMount.ts: 提供弹窗与低频抽屉的粘性首次挂载状态管理，避免未打开重组件首屏实例化
+src/composables/: 提供弹窗粘性懒挂载 useLazyModalMount、表格选择、剪贴板与二次验证等组合式能力（详见 src/composables/GEMINI.md）
 src/stores/: 管理全局应用公开配置、登录会话、公告状态、管理端设置与新手指引状态
 src/components/home/YuyuLanding.vue: 渲染「小明 API」公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
 src/components/layout/: 提供 AppLayout 单滚动容器骨架、AppSidebar 导航菜单以及融合写实空间站动态背景与光学遥测的 AuthLayout 认证外壳（详见 components/layout/GEMINI.md）

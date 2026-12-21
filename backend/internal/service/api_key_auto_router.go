@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 GroupRepository、AccountRepository、UserSubscriptionRepository、Composite 路由策略与并发快照
+ * [OUTPUT]: 对外提供 APIKeyAutoRouter.Resolve 多分组自动路由裁决与策略兼容性校验（含 OAuth/隐私门禁）
+ * [POS]: internal/service 的 API Key 跨分组智能容灾与容量感知选路引擎
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -503,7 +509,7 @@ func (r *APIKeyAutoRouter) schedulableModelCandidates(ctx context.Context, grant
 	out := make([]Account, 0, len(accounts))
 	for i := range accounts {
 		acc := &accounts[i]
-		if !acc.IsSchedulable() || (grant.group.RequirePrivacySet && !acc.IsPrivacySet()) {
+		if !acc.IsSchedulable() || (grant.group.RequirePrivacySet && !acc.IsPrivacySet()) || (grant.group.RequireOAuthOnly && !acc.IsOAuth()) {
 			continue
 		}
 		if grant.model != "" && (!acc.IsModelSupported(grant.model) || acc.isModelRateLimitedWithContext(ctx, grant.model)) {

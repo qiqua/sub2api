@@ -1176,7 +1176,9 @@ export default {
       generating: 'Thinking & generating...',
       copy: 'Copy',
       regenerate: 'Regenerate',
-      analyzeAttachment: 'Please analyze and summarize the key points of the attached files and images.'
+      analyzeAttachment: 'Please analyze and summarize the key points of the attached files and images.',
+      editImageAttachment: 'Enhance and refine the attached reference image.',
+      pptFromAttachment: 'Build a structured presentation deck based on the attached documents.'
     },
     composer: {
       overrideImageBanner: 'Single-turn Image Mode: this prompt will call an image model and return to chat afterward',
@@ -1212,7 +1214,13 @@ export default {
       rewriteSlide: 'AI Rewrite Slide',
       illustrateSlide: 'AI Visual',
       speakerNotes: 'Speaker Notes',
-      rewritePlaceholder: 'How should AI refine this slide? (e.g., condense to 3 metrics or switch to two-column)...'
+      rewritePlaceholder: 'How should AI refine this slide? (e.g., condense to 3 metrics or switch to two-column)...',
+      defaultTopic: 'Executive Presentation',
+      generatedSummary: 'Generated presentation **{title}** ({count} slides) — switch themes, edit slide text inline, or download `.pptx` directly.',
+      statusPlanning: 'Planning presentation outline...',
+      statusIllustrating: 'Generating AI visual for slide {current}/{total}...',
+      errNoImage: 'No image data returned by model, please retry',
+      errInvalidJson: 'Model output did not contain a valid PPT JSON outline, please retry or switch models'
     },
     preview: {
       title: 'Live Artifact Preview',

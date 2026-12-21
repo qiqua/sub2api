@@ -351,13 +351,16 @@ func (s *OpenAIGatewayService) openAIIQShouldYieldSticky(
 	return false
 }
 
-// nextOpenAIFallbackGroupID 在主分组无可用 OpenAI 账号时沿 Group.FallbackGroupID 解析下一跳活跃同平台兜底分组（最多 4 跳防环）。
-func (s *OpenAIGatewayService) nextOpenAIFallbackGroupID(ctx context.Context, currentGroupID int64, visited map[int64]struct{}) (int64, bool) {
+// nextOpenAIFallbackGroupID 在主分组无可用 OpenAI 账号时沿 Group.FallbackGroupID 解析下一跳兼容兜底分组（最多 4 跳防环）。
+func (s *OpenAIGatewayService) nextOpenAIFallbackGroupID(ctx context.Context, currentGroupID int64, requestedModel string, visited map[int64]struct{}) (int64, bool) {
 	if s == nil || s.schedulerSnapshot == nil || currentGroupID <= 0 {
 		return 0, false
 	}
 	current, err := s.schedulerSnapshot.GetGroupByIDLite(ctx, currentGroupID)
 	if err != nil || current == nil || current.FallbackGroupID == nil || *current.FallbackGroupID <= 0 {
+		return 0, false
+	}
+	if current.IsSubscriptionType() {
 		return 0, false
 	}
 	nextID := *current.FallbackGroupID
@@ -371,6 +374,15 @@ func (s *OpenAIGatewayService) nextOpenAIFallbackGroupID(ctx context.Context, cu
 	}
 	target, err := s.schedulerSnapshot.GetGroupByIDLite(ctx, nextID)
 	if err != nil || target == nil || target.Status != StatusActive || target.Platform != PlatformOpenAI {
+		return 0, false
+	}
+	if target.IsSubscriptionType() || (target.IsExclusive && !current.IsExclusive) || target.ClaudeCodeOnly {
+		return 0, false
+	}
+	if (current.RequirePrivacySet && !target.RequirePrivacySet) || (current.RequireOAuthOnly && !target.RequireOAuthOnly) {
+		return 0, false
+	}
+	if requestedModel != "" && !target.ModelAllowlist.Allows(requestedModel) {
 		return 0, false
 	}
 	return nextID, true

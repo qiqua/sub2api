@@ -87,6 +87,12 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * [INPUT]: 依赖 @/api/admin/adminAccessKeys、分组接口、useStepUp 二次验证与 vue-i18n
+ * [OUTPUT]: 渲染受限管理员访问密钥（Admin Access Keys）列表、细粒度权限矩阵与高危全权短语确认弹窗
+ * [POS]: components/admin/settings 的管理员委托密钥配置子面板，由 SettingsView 按需异步加载
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api/admin/adminAccessKeys'
@@ -119,7 +125,7 @@ const fullAccessPrompt = ref(false)
 const fullAccessPhrase = ref('')
 const fullAccessConfirmed = ref(false)
 // 切换语言后重新阅读当前语言的风险说明，不能复用尚未保存的扩权确认。
-watch(locale, () => {
+watch(() => locale.value, () => {
   if (fullAccessConfirmed.value && draft.value) draft.value.policy.full_access = false
   fullAccessConfirmed.value = false
   cancelFullAccess()

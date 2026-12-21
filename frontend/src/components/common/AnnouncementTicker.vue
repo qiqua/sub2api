@@ -31,16 +31,14 @@
 
 <script setup lang="ts">
 /**
- * [INPUT]: 依赖 useAnnouncementStore.headerAnnouncements、marked、DOMPurify 与 @vueuse/core
- * [OUTPUT]: 渲染顶栏自适应跑马灯公告条，纯文本安全提取首行摘要并在到期时刻本地自动下架
+ * [INPUT]: 依赖 useAnnouncementStore.headerAnnouncements 与 @vueuse/core（零重型 Markdown 解析包依赖）
+ * [OUTPUT]: 渲染顶栏自适应跑马灯公告条，纯文本安全提取首行摘要并在到期时刻或减弱动画模式下自动轮播/下架
  * [POS]: components/common 的顶栏轮播组件，与 AppHeader / AnnouncementBell 协同联动
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
-import { useDocumentVisibility, useElementSize } from '@vueuse/core'
+import { useDocumentVisibility, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
 import { useAnnouncementStore } from '@/stores/announcements'
 import type { UserAnnouncement } from '@/types'
@@ -49,6 +47,7 @@ const emit = defineEmits<{ open: [announcement: UserAnnouncement] }>()
 const { t } = useI18n()
 const store = useAnnouncementStore()
 const visibility = useDocumentVisibility()
+const reducedMotion = usePreferredReducedMotion()
 const viewport = ref<HTMLElement>()
 const line = ref<HTMLElement>()
 const { width: available } = useElementSize(viewport)
@@ -56,8 +55,21 @@ const { width: required } = useElementSize(line)
 const overflow = computed(() => Math.max(0, required.value - available.value))
 
 // ============================================================================
-// 轮播索引、Markdown 安全纯文本摘要与到期自动摘除定时器
+// 轮播索引、轻量 Markdown 语法剥离摘要与到期自动摘除定时器
 // ============================================================================
+
+function stripInlineMarkdown(raw: string): string {
+  return raw
+    .replace(/<(script|style|iframe|object|embed|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[`*_~>#]+/g, ' ')
+    .replace(/^\s*[-+*]\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 const index = ref(0)
 const items = ref<UserAnnouncement[]>([])
@@ -65,24 +77,30 @@ const current = computed(() => items.value[index.value])
 const summary = computed(() => {
   const firstLine = current.value?.content.trim().split('\n', 1)[0]
   if (!firstLine) return ''
-  const html = marked.parse(firstLine, { async: false })
-  const text = DOMPurify.sanitize(html, { ALLOWED_TAGS: [], RETURN_DOM_FRAGMENT: true })?.textContent?.trim()
-  if (!text || text === current.value.title) return ''
+  const text = stripInlineMarkdown(firstLine)
+  if (!text || text === current.value?.title) return ''
   const chars = Array.from(text)
   return chars.length > 36 ? chars.slice(0, 36).join('') + '…' : text
 })
 
-watch([() => store.headerAnnouncements, visibility], ([announcements], _, onCleanup) => {
-  let timer: ReturnType<typeof setTimeout>
+watch([() => store.headerAnnouncements, visibility, reducedMotion], ([announcements, vis, motion], _, onCleanup) => {
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined
+  let rotateTimer: ReturnType<typeof setInterval> | undefined
   function refresh() {
     const now = Date.now()
     items.value = announcements.filter(a => !a.ends_at || Date.parse(a.ends_at) > now)
     if (index.value >= items.value.length) index.value = 0
     const end = Math.min(...items.value.map(a => a.ends_at ? Date.parse(a.ends_at) : Infinity))
-    if (Number.isFinite(end)) timer = setTimeout(refresh, Math.min(end - now, 2_147_483_647))
+    if (Number.isFinite(end)) expiryTimer = setTimeout(refresh, Math.min(end - now, 2_147_483_647))
   }
   refresh()
-  onCleanup(() => clearTimeout(timer))
+  if (motion === 'reduce' && vis === 'visible' && items.value.length > 1) {
+    rotateTimer = setInterval(next, 5000)
+  }
+  onCleanup(() => {
+    if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+    if (rotateTimer !== undefined) clearInterval(rotateTimer)
+  })
 }, { immediate: true })
 
 function next() {

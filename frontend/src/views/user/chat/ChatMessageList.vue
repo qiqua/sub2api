@@ -339,7 +339,7 @@
  * [POS]: views/user/chat 的中央消息视图层，承载富文本、生图网格、思考链与异步 PPT 卡片交互
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { renderMarkdownCached } from './markdown'
@@ -477,12 +477,30 @@ function submitUserEdit(msgId: string) {
   }
 }
 
+let msgCopyTimer: number | null = null
+let codeCopyTimer: number | null = null
+
+onBeforeUnmount(() => {
+  if (msgCopyTimer !== null) window.clearTimeout(msgCopyTimer)
+  if (codeCopyTimer !== null) window.clearTimeout(codeCopyTimer)
+})
+
+function safeDecodeURIComponent(encoded: string): string {
+  try {
+    return decodeURIComponent(encoded)
+  } catch {
+    return encoded
+  }
+}
+
 async function copyMessageText(id: string, text: string) {
   try {
     await navigator.clipboard.writeText(text)
     copiedMsgId.value = id
-    window.setTimeout(() => {
+    if (msgCopyTimer !== null) window.clearTimeout(msgCopyTimer)
+    msgCopyTimer = window.setTimeout(() => {
       if (copiedMsgId.value === id) copiedMsgId.value = null
+      msgCopyTimer = null
     }, 1500)
   } catch {
     copiedMsgId.value = null
@@ -496,14 +514,24 @@ function handleMarkdownClick(e: MouseEvent) {
   const copyBtn = target.closest<HTMLButtonElement>('[data-copy-code]')
   if (copyBtn) {
     const encoded = copyBtn.getAttribute('data-copy-code') || ''
-    const decoded = decodeURIComponent(encoded)
-    void navigator.clipboard.writeText(decoded).then(() => {
-      const prev = copyBtn.textContent
-      copyBtn.textContent = t('common.copied')
-      window.setTimeout(() => {
-        copyBtn.textContent = prev
-      }, 1400)
-    })
+    const decoded = safeDecodeURIComponent(encoded)
+    if (!copyBtn.dataset.origLabel) {
+      copyBtn.dataset.origLabel = copyBtn.textContent || ''
+    }
+    const orig = copyBtn.dataset.origLabel
+    void navigator.clipboard
+      ?.writeText(decoded)
+      .then(() => {
+        copyBtn.textContent = t('common.copied')
+        if (codeCopyTimer !== null) window.clearTimeout(codeCopyTimer)
+        codeCopyTimer = window.setTimeout(() => {
+          copyBtn.textContent = orig
+          codeCopyTimer = null
+        }, 1400)
+      })
+      .catch(() => {
+        // Ignore clipboard rejection in restricted contexts
+      })
     return
   }
 
@@ -511,7 +539,7 @@ function handleMarkdownClick(e: MouseEvent) {
   if (previewBtn) {
     const encoded = previewBtn.getAttribute('data-preview-code') || ''
     const lang = previewBtn.getAttribute('data-preview-lang') || 'html'
-    emit('openCodePreview', decodeURIComponent(encoded), lang)
+    emit('openCodePreview', safeDecodeURIComponent(encoded), lang)
   }
 }
 </script>

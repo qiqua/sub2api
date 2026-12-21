@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 database/sql 与 service.AccountInspectionRepository 巡检游标、筛选及规则契约
+ * [OUTPUT]: 实现巡检配置读写、运行历史记录、ILIKE 安全转义候选池分页拉取与计数查询
+ * [POS]: internal/repository 的后台账号健康巡检 PostgreSQL 持久化实现，与 account_inspection_repo_lease.go 协作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package repository
 
 import (
@@ -444,8 +450,9 @@ func accountInspectionCandidateWhere(settings service.AccountInspectionSettings)
 		clauses = append(clauses, fmt.Sprintf("a.type = $%d", len(args)))
 	}
 	if settings.Filters.Search != "" {
-		args = append(args, "%"+settings.Filters.Search+"%")
-		clauses = append(clauses, fmt.Sprintf("a.name ILIKE $%d", len(args)))
+		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(settings.Filters.Search))
+		args = append(args, "%"+escapedSearch+"%")
+		clauses = append(clauses, fmt.Sprintf(`a.name ILIKE $%d ESCAPE '\'`, len(args)))
 	}
 	if settings.Filters.Status != "" {
 		clauses = append(clauses, accountInspectionStatusClause(settings.Filters.Status))

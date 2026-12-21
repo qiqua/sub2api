@@ -155,7 +155,8 @@ func normalizedAccountPlanTypeCandidates(planType string) []string {
 }
 
 func accountCodexUsagePercentExpr(s *entsql.Selector, key string) string {
-	return "COALESCE(NULLIF(" + s.C(dbaccount.FieldExtra) + "->>'" + key + "', '')::numeric, 0)"
+	raw := s.C(dbaccount.FieldExtra) + "->>'" + key + "'"
+	return "CASE WHEN (" + raw + ") ~ '^\\s*-?[0-9]+(\\.[0-9]+)?\\s*$' THEN (" + raw + ")::numeric ELSE 0 END"
 }
 
 func accountUsageWindowPredicate(usageWindow string) func(*entsql.Selector) {

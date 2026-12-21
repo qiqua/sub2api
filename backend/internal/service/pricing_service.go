@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 LiteLLM 本地/远端定价 JSON、FallbackFile 与 PostgreSQL 全局价卡状态
+ * [OUTPUT]: 对外提供 PricingService 模型单价查询、长上下文阶梯解析、热加载锁隔离与内置新模型兜底价卡
+ * [POS]: internal/service 的全平台计费定价基座，与 price_catalog.go 协同提供统一单价查询
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -1158,31 +1164,35 @@ func (s *PricingService) loadPricingData(filePath string) error {
 		return fmt.Errorf("parse pricing data: %w", err)
 	}
 
-	// 计算哈希
+	// 计算哈希并在加写锁前完成磁盘元数据读取，避免阻塞网关热路径 RLock
 	hash := sha256.Sum256(data)
 	hashStr := hex.EncodeToString(hash[:])
-
-	s.mu.Lock()
-	warnDroppedLongContextLadders(s.pricingData, pricingData)
+	isBuiltinFallback := false
 	if s.cfg != nil && strings.TrimSpace(s.cfg.Pricing.FallbackFile) != "" {
 		if fallback, fbErr := os.ReadFile(s.cfg.Pricing.FallbackFile); fbErr == nil && bytes.Equal(fallback, data) {
-			for _, p := range pricingData {
-				if p.catalogSource == "synced" {
-					p.catalogSource = "builtin"
-				}
+			isBuiltinFallback = true
+		}
+	}
+	if isBuiltinFallback {
+		for _, p := range pricingData {
+			if p.catalogSource == "synced" {
+				p.catalogSource = "builtin"
 			}
 		}
 	}
-	s.installFilePricesLocked(pricingData)
-	s.localHash = hashStr
-	s.customFilesHash = customFilesHash
-
-	info, _ := os.Stat(filePath)
-	if info != nil {
-		s.lastUpdated = info.ModTime()
-	} else {
-		s.lastUpdated = time.Now()
+	modTime := time.Now()
+	if info, statErr := os.Stat(filePath); statErr == nil && info != nil {
+		modTime = info.ModTime()
 	}
+
+	s.mu.Lock()
+	warnDroppedLongContextLadders(s.pricingData, pricingData)
+	s.installFilePricesLocked(pricingData)
+	if !s.catalog.managed {
+		s.localHash = hashStr
+		s.lastUpdated = modTime
+	}
+	s.customFilesHash = customFilesHash
 	s.mu.Unlock()
 
 	logger.LegacyPrintf("service.pricing", "[Pricing] Loaded %d models from %s", len(pricingData), filePath)

@@ -545,7 +545,7 @@
  * [POS]: views/user/chat 的演示文稿交互卡片组件，被 ChatMessageList 异步挂载展示
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { PPT_THEMES, type PptDeck, type PptThemeId } from './types'
@@ -651,46 +651,84 @@ async function handleExportPptx() {
   }
 }
 
+let slideAbortController: AbortController | null = null
+
+onUnmounted(() => {
+  slideAbortController?.abort()
+  slideAbortController = null
+})
+
 async function handleRewriteSlide() {
-  if (!props.apiKey || !props.chatModel || !currentSlide.value) return
+  if (!props.apiKey || !props.chatModel || !currentSlide.value || slideBusy.value) return
+  const targetIdx = currentIndex.value
+  const deckSnapshot: PptDeck = JSON.parse(JSON.stringify(localDeck.value))
+  const instruction = rewriteInstruction.value
+  slideAbortController?.abort()
+  const controller = new AbortController()
+  slideAbortController = controller
   slideBusy.value = true
   slideError.value = ''
   try {
     const updated = await regenerateSinglePptSlide({
       apiKey: props.apiKey,
       model: props.chatModel,
-      deck: localDeck.value,
-      slideIndex: currentIndex.value,
-      instruction: rewriteInstruction.value
+      deck: deckSnapshot,
+      slideIndex: targetIdx,
+      instruction,
+      signal: controller.signal
     })
-    localDeck.value.slides.splice(currentIndex.value, 1, updated)
-    rewriteInstruction.value = ''
-    showRewriteBar.value = false
-    emitDeckChange()
+    if (controller.signal.aborted) return
+    if (targetIdx >= 0 && targetIdx < localDeck.value.slides.length) {
+      localDeck.value.slides.splice(targetIdx, 1, updated)
+      rewriteInstruction.value = ''
+      showRewriteBar.value = false
+      emitDeckChange()
+    }
   } catch (err: unknown) {
-    slideError.value = err instanceof Error ? err.message : String(err)
+    if (!controller.signal.aborted) {
+      slideError.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
-    slideBusy.value = false
+    if (slideAbortController === controller) {
+      slideAbortController = null
+      slideBusy.value = false
+    }
   }
 }
 
 async function handleIllustrateSlide() {
-  if (!props.apiKey || !props.imageModel || !currentSlide.value) return
+  if (!props.apiKey || !props.imageModel || !currentSlide.value || slideBusy.value) return
+  const targetIdx = currentIndex.value
+  const slideSnapshot = JSON.parse(JSON.stringify(currentSlide.value))
+  const deckTitle = localDeck.value.title
+  slideAbortController?.abort()
+  const controller = new AbortController()
+  slideAbortController = controller
   slideBusy.value = true
   slideError.value = ''
   try {
     const dataUrl = await illustrateSinglePptSlide({
       apiKey: props.apiKey,
       imageModel: props.imageModel,
-      deckTitle: localDeck.value.title,
-      slide: currentSlide.value
+      deckTitle,
+      slide: slideSnapshot,
+      signal: controller.signal
     })
-    currentSlide.value.imageDataUrl = dataUrl
-    emitDeckChange()
+    if (controller.signal.aborted) return
+    const resolvedSlide = localDeck.value.slides[targetIdx]
+    if (resolvedSlide) {
+      resolvedSlide.imageDataUrl = dataUrl
+      emitDeckChange()
+    }
   } catch (err: unknown) {
-    slideError.value = err instanceof Error ? err.message : String(err)
+    if (!controller.signal.aborted) {
+      slideError.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
-    slideBusy.value = false
+    if (slideAbortController === controller) {
+      slideAbortController = null
+      slideBusy.value = false
+    }
   }
 }
 </script>

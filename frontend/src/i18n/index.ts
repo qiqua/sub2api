@@ -27,8 +27,26 @@ function isLocaleCode(value: string): value is LocaleCode {
   return value === 'en' || value === 'zh'
 }
 
+function safeGetStorage(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+  } catch {
+    return null
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value)
+    }
+  } catch {
+    // Ignore storage quota or sandbox restrictions
+  }
+}
+
 function getDefaultLocale(): LocaleCode {
-  const saved = localStorage.getItem(LOCALE_KEY)
+  const saved = safeGetStorage(LOCALE_KEY)
   if (saved && isLocaleCode(saved)) {
     return saved
   }
@@ -103,7 +121,7 @@ export async function setLocale(locale: string): Promise<void> {
     await ensureAdminLocaleMessages(locale)
   }
   i18n.global.locale.value = locale
-  localStorage.setItem(LOCALE_KEY, locale)
+  safeSetStorage(LOCALE_KEY, locale)
   document.documentElement.setAttribute('lang', locale)
 
   // 触发语言切换回调（由路由层同步更新浏览器页签标题，避免反向动态依赖）

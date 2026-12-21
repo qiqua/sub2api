@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <main class="space-y-5">
+    <div class="app-page-scroll space-y-5">
       <header class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
@@ -263,7 +263,7 @@
           {{ p('next') }}
         </button>
       </footer>
-    </main>
+    </div>
     <BaseDialog :show="dialog === 'source'" :title="p('choose')" width="extra-wide" @close="close">
       <div class="space-y-4">
         <input

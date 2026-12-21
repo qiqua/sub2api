@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 service.BPSExitPool、middleware 管理员与受限密钥鉴权及 response 分页封装
+ * [OUTPUT]: 对外提供 BPSPoolHandler（Get、Put、Delete、Probe、Options）账号专属出口代理池管理接口
+ * [POS]: internal/handler/admin 的 BasisPoints 出口代理池配置与节点健康探测控制器
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package admin
 
 import (
@@ -35,7 +41,19 @@ func bpsPoolAccountID(c *gin.Context) (int64, bool) {
 	return id, true
 }
 
+func (h *BPSPoolHandler) ensureReady(c *gin.Context) bool {
+	c.Header("Cache-Control", "no-store")
+	if h == nil || h.pool == nil {
+		response.Error(c, http.StatusServiceUnavailable, "BPS exit pool service unavailable")
+		return false
+	}
+	return true
+}
+
 func (h *BPSPoolHandler) view(c *gin.Context, id int64) {
+	if !h.ensureReady(c) {
+		return
+	}
 	v, err := h.pool.View(c.Request.Context(), id)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, v)
@@ -49,6 +67,9 @@ func (h *BPSPoolHandler) Get(c *gin.Context) {
 }
 
 func (h *BPSPoolHandler) Put(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	id, ok := bpsPoolAccountID(c)
 	if !ok {
 		return
@@ -66,6 +87,9 @@ func (h *BPSPoolHandler) Put(c *gin.Context) {
 }
 
 func (h *BPSPoolHandler) Delete(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	id, ok := bpsPoolAccountID(c)
 	if ok && !response.ErrorFrom(c, h.pool.Remove(c.Request.Context(), id)) {
 		response.Success(c, nil)
@@ -73,6 +97,9 @@ func (h *BPSPoolHandler) Delete(c *gin.Context) {
 }
 
 func (h *BPSPoolHandler) Probe(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	id, ok := bpsPoolAccountID(c)
 	if !ok {
 		return
@@ -88,6 +115,9 @@ func (h *BPSPoolHandler) Probe(c *gin.Context) {
 }
 
 func (h *BPSPoolHandler) Options(c *gin.Context) {
+	if !h.ensureReady(c) {
+		return
+	}
 	if _, ok := bpsPoolAccountID(c); !ok {
 		return
 	}

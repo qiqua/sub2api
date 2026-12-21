@@ -1180,7 +1180,9 @@ export default {
       generating: '正在思考与生成中...',
       copy: '复制',
       regenerate: '重新生成',
-      analyzeAttachment: '请帮我深入分析并总结所附文件与图片的核心内容。'
+      analyzeAttachment: '请帮我深入分析并总结所附文件与图片的核心内容。',
+      editImageAttachment: '请基于我上传的参考图进行高质量视觉优化与生成。',
+      pptFromAttachment: '请结合我上传的文档与图片提炼核心要点并生成结构化演示文稿。'
     },
     composer: {
       overrideImageBanner: '单轮生图模式：本条消息将调用生图模型，发送后自动切回对话',
@@ -1216,7 +1218,13 @@ export default {
       rewriteSlide: 'AI 重写本页',
       illustrateSlide: 'AI 配图',
       speakerNotes: '演讲备注',
-      rewritePlaceholder: '输入本页修改要求（例如：精炼成 3 条量化结论，或改为双栏对比版式）...'
+      rewritePlaceholder: '输入本页修改要求（例如：精炼成 3 条量化结论，或改为双栏对比版式）...',
+      defaultTopic: '主题汇报演示文稿',
+      generatedSummary: '已生成演示文稿 **《{title}》**（共 {count} 页），支持切换主题、原地编辑单页文字与直接下载 `.pptx`。',
+      statusPlanning: '正在规划演示文稿大纲结构...',
+      statusIllustrating: '正在为第 {current}/{total} 页生成 AI 视觉配图...',
+      errNoImage: '未返回图片数据，请重试',
+      errInvalidJson: '模型返回格式异常，未能解析出有效的 PPT 大纲 JSON'
     },
     preview: {
       title: '代码制品实时预览',

@@ -351,3 +351,17 @@ func TestBPSConfiguredPoolRemovalDrainsSession(t *testing.T) {
 	done()
 	require.Empty(t, f.acquire(t, ctx).ProxyURL)
 }
+
+func TestBPSTransientSessionDoesNotLeakLeaseBindings(t *testing.T) {
+	f := bpsTestPool(t, "lease", 7, 8)
+	for i := 0; i < 16; i++ {
+		ctx := WithBPSExitSession(context.Background(), 5, "transient:req-"+string(rune('a'+i)))
+		exit := f.acquire(t, ctx)
+		require.NotZero(t, exit.ProxyID)
+		exit.Release()
+	}
+	f.pool.mu.Lock()
+	bindingCount := len(f.pool.bindings)
+	f.pool.mu.Unlock()
+	require.Zero(t, bindingCount)
+}

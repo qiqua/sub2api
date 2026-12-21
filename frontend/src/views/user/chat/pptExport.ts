@@ -15,8 +15,19 @@ function hex(c: string): string {
   return c.replace(/^#/, '').toUpperCase()
 }
 
+function stripInvalidXmlChars(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20) {
+      out += raw[i]
+    }
+  }
+  return out
+}
+
 function xmlEsc(raw: string): string {
-  return (raw || '')
+  return stripInvalidXmlChars(raw || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -266,6 +277,8 @@ export async function exportDeckToPptx(deck: PptDeck, themeOverride?: PptThemeId
 
   let hasPng = false
   let hasJpeg = false
+  let hasNotes = false
+  const notesMasterRelId = `rId${deck.slides.length + 2}`
 
   deck.slides.forEach((slide, i) => {
     const sNum = i + 1
@@ -278,6 +291,7 @@ export async function exportDeckToPptx(deck: PptDeck, themeOverride?: PptThemeId
       `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>`
     ]
 
+    let nextSlideRel = 2
     let imgRelId: string | undefined
     if (slide.imageDataUrl) {
       const parsedImg = parseDataUrlBytes(slide.imageDataUrl)
@@ -286,9 +300,43 @@ export async function exportDeckToPptx(deck: PptDeck, themeOverride?: PptThemeId
         else hasJpeg = true
         const mediaFile = `image${sNum}.${parsedImg.ext}`
         entries.push({ name: `ppt/media/${mediaFile}`, data: parsedImg.bytes })
-        imgRelId = 'rId2'
-        slideRels.push(`<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mediaFile}"/>`)
+        imgRelId = `rId${nextSlideRel++}`
+        slideRels.push(`<Relationship Id="${imgRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mediaFile}"/>`)
       }
+    }
+
+    const notesText = (slide.notes || '').trim()
+    if (notesText) {
+      hasNotes = true
+      const notesRelId = `rId${nextSlideRel++}`
+      slideRels.push(`<Relationship Id="${notesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${sNum}.xml"/>`)
+      slideContentTypes.push(`<Override PartName="/ppt/notesSlides/notesSlide${sNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`)
+      const notesParagraphs = notesText
+        .split(/\r?\n/)
+        .map((line) => `<a:p><a:r><a:rPr lang="zh-CN" sz="1200"/><a:t>${xmlEsc(line)}</a:t></a:r></a:p>`)
+        .join('')
+      addXml(
+        entries,
+        `ppt/notesSlides/notesSlide${sNum}.xml`,
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+    <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+      <p:spPr/>
+      <p:txBody><a:bodyPr/><a:lstStyle/>${notesParagraphs}</p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:notes>`
+      )
+      addXml(
+        entries,
+        `ppt/notesSlides/_rels/notesSlide${sNum}.xml.rels`,
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${sNum}.xml"/></Relationships>`
+      )
     }
 
     addXml(entries, `ppt/slides/slide${sNum}.xml`, buildSlideXml(slide, deck, i, deck.slides.length, theme, imgRelId))
@@ -298,6 +346,25 @@ export async function exportDeckToPptx(deck: PptDeck, themeOverride?: PptThemeId
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${slideRels.join('')}</Relationships>`
     )
   })
+
+  if (hasNotes) {
+    presRels.push(`<Relationship Id="${notesMasterRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`)
+    slideContentTypes.push(`<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>`)
+    addXml(
+      entries,
+      'ppt/notesMasters/notesMaster1.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notesMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+</p:notesMaster>`
+    )
+    addXml(
+      entries,
+      'ppt/notesMasters/_rels/notesMaster1.xml.rels',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`
+    )
+  }
 
   addXml(
     entries,
@@ -331,6 +398,7 @@ export async function exportDeckToPptx(deck: PptDeck, themeOverride?: PptThemeId
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+  ${hasNotes ? `<p:notesMasterIdLst><p:notesMasterId r:id="${notesMasterRelId}"/></p:notesMasterIdLst>` : ''}
   <p:sldIdLst>${presSlideIds.join('')}</p:sldIdLst>
   <p:sldSz cx="${SLIDE_W}" cy="${SLIDE_H}" type="custom"/>
   <p:notesSz cx="${SLIDE_H}" cy="${SLIDE_W}"/>

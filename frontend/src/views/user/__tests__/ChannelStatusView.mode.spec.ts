@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 const isV1 = vi.fn(() => false)
 const isV3 = vi.fn(() => false)
@@ -28,23 +28,26 @@ describe('ChannelStatusView mode switch', () => {
     isV3.mockReturnValue(false)
   })
 
-  it('renders V2 when not in v1 mode', () => {
+  it('renders V2 when not in v1 mode', async () => {
     isV1.mockReturnValue(false)
     const wrapper = mount(ChannelStatusView)
+    await flushPromises()
     expect(wrapper.find('[data-testid="v2"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="v1"]').exists()).toBe(false)
   })
 
-  it('renders V1 when in v1 mode', () => {
+  it('renders V1 when in v1 mode', async () => {
     isV1.mockReturnValue(true)
     const wrapper = mount(ChannelStatusView)
+    await flushPromises()
     expect(wrapper.find('[data-testid="v1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="v2"]').exists()).toBe(false)
   })
 
-  it('renders only V3 when explicitly selected', () => {
+  it('renders only V3 when explicitly selected', async () => {
     isV3.mockReturnValue(true)
     const wrapper = mount(ChannelStatusView)
+    await flushPromises()
     expect(wrapper.find('[data-testid="v3"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="v2"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="v1"]').exists()).toBe(false)

@@ -2578,7 +2578,7 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	visited := map[int64]struct{}{*groupID: {}}
 	currentID := *groupID
 	for hop := 0; hop < openAIFallbackGroupMaxHops; hop++ {
-		nextID, ok := s.nextOpenAIFallbackGroupID(ctx, currentID, visited)
+		nextID, ok := s.nextOpenAIFallbackGroupID(ctx, currentID, requestedModel, visited)
 		if !ok {
 			break
 		}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Ent 生成的 APIKey 实体构造器、分页排序工具与认证缓存失效队列
+ * [OUTPUT]: 实现 APIKeyRepository 持久化接口，支持字段掩码精确部分更新、路由模式持久化与墓碑软删除
+ * [POS]: internal/repository 的 API Key 存储基座，服务网关鉴权缓存与用户/管理员密钥管理
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package repository
 
 import (
@@ -382,8 +388,12 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 
 	// 使用同一时间戳回填，避免并发删除导致二次查询失败。
 	key.UpdatedAt = now
-	key.RoutingMode = routingMode
-	key.AutoRouteGroupIDs = autoRouteGroupIDs
+	if fields.RoutingMode {
+		key.RoutingMode = routingMode
+	}
+	if fields.AutoRouteGroupIDs {
+		key.AutoRouteGroupIDs = autoRouteGroupIDs
+	}
 	return nil
 }
 

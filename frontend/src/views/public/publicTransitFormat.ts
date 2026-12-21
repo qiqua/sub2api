@@ -198,13 +198,15 @@ export function cacheUsageBadgeClass(group: PublicTransitGroup) {
 
 export function formatDate(value: string) {
   if (!value) return '-'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
   return new Intl.DateTimeFormat(undefined, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit'
-  }).format(new Date(value))
+  }).format(parsed)
 }
 
 export function normalizeStatus(status: string): MonitorStatus {

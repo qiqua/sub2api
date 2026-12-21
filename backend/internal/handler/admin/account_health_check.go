@@ -615,10 +615,18 @@ func (h *AccountHandler) resolveAccountHealthCheckTargets(ctx context.Context, r
 		return accountHealthCheckBatch{}, err
 	}
 
+	planType := strings.TrimSpace(req.Filters.PlanType)
+	if len(planType) > 100 {
+		planType = planType[:100]
+	}
+	listCtx := service.WithAccountIQStatusFilter(ctx, strings.TrimSpace(req.Filters.IQStatus))
+	listCtx = service.WithAccountUsageWindowFilter(listCtx, strings.TrimSpace(req.Filters.UsageWindow))
+	listCtx = service.WithAccountPlanTypeFilter(listCtx, planType)
+
 	out := make([]service.Account, 0, limit+1)
 	for page := 1; ; page++ {
 		accounts, total, err := h.adminService.ListAccounts(
-			ctx,
+			listCtx,
 			page,
 			accountHealthCheckPageSize,
 			req.Filters.Platform,

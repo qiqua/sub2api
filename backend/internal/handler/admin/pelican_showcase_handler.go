@@ -12,7 +12,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,7 +41,7 @@ const (
 	maxPelicanShowcaseHTMLReadBytes = 256 * 1024
 
 	pelicanRenderBucketSeconds = 7200
-	pelicanRenderCSP           = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	pelicanRenderCSP           = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	pelicanPreviewFreezeShim   = `<style data-pelican-thumb>*,*::before,*::after{animation-play-state:paused!important;transition:none!important}</style><script data-pelican-thumb>(function(){var r=window.requestAnimationFrame.bind(window),st=window.setTimeout.bind(window),n=0;window.requestAnimationFrame=function(cb){if(n>=2)return 0;n++;return r(cb);};window.setInterval=function(){return 0;};window.setTimeout=function(fn,ms){if((ms|0)<=50&&n<2)return st(fn,ms);return 0;};document.addEventListener('DOMContentLoaded',function(){var s=document.querySelectorAll('svg');for(var i=0;i<s.length;i++)if(s[i].pauseAnimations)try{s[i].pauseAnimations();if(s[i].setCurrentTime)s[i].setCurrentTime(0.5);}catch(e){}});})();</script>`
 )
 
@@ -373,8 +375,52 @@ func (h *PelicanShowcaseHandler) listInternal(c *gin.Context, redact bool) {
 	})
 }
 
+func (h *PelicanShowcaseHandler) hasCatalogItem(stem string) bool {
+	for _, item := range h.readItems() {
+		itemStem := strings.TrimSuffix(strings.TrimSpace(item.HTMLFile), ".html")
+		if item.ID == stem || itemStem == stem {
+			return true
+		}
+	}
+	return false
+}
+
+func writePelicanFileAtomic(dir, pattern string, payload []byte, dstPath string) error {
+	//nolint:gosec // G304: dir comes from operator server config.
+	tmpFile, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write(payload); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	//nolint:gosec // G703: dstPath comes from operator server config.
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
 func (h *PelicanShowcaseHandler) GetHTML(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
+	stem := strings.TrimSuffix(id, ".html")
+	if !h.hasCatalogItem(stem) {
+		response.ErrorFrom(c, infraerrors.NotFound("SHOWCASE_NOT_FOUND", "showcase item not found"))
+		return
+	}
 	htmlStr, err := h.readSafeHTML(id)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -392,8 +438,9 @@ type pelicanTriggerRequest struct {
 
 func (h *PelicanShowcaseHandler) Trigger(c *gin.Context) {
 	var req pelicanTriggerRequest
-	if c.Request.ContentLength > 0 {
-		if err := c.ShouldBindJSON(&req); err != nil {
+	if c.Request != nil && c.Request.Body != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 16384))
+		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 			response.ErrorFrom(c, infraerrors.BadRequest("INVALID_REQUEST", "invalid JSON payload"))
 			return
 		}
@@ -433,17 +480,8 @@ func (h *PelicanShowcaseHandler) Trigger(c *gin.Context) {
 		"model":        model,
 		"requested_at": time.Now().Format(time.RFC3339),
 	})
-	tmpPath := filepath.Join(h.baseDir, ".trigger.tmp")
 	trigPath := filepath.Join(h.baseDir, ".trigger")
-	//nolint:gosec // G703: baseDir comes from operator server config.
-	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
-		response.ErrorFrom(c, infraerrors.InternalServer("TRIGGER_FAILED", "failed to write trigger file"))
-		return
-	}
-	//nolint:gosec // G703: baseDir comes from operator server config.
-	if err := os.Rename(tmpPath, trigPath); err != nil {
-		//nolint:gosec // G703: baseDir comes from operator server config.
-		_ = os.Remove(tmpPath)
+	if err := writePelicanFileAtomic(h.baseDir, ".trigger-*.tmp", payload, trigPath); err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("TRIGGER_FAILED", "failed to activate trigger file"))
 		return
 	}
@@ -465,7 +503,12 @@ type pelicanSettingsRequest struct {
 
 func (h *PelicanShowcaseHandler) UpdateSettings(c *gin.Context) {
 	var req pelicanSettingsRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.IntervalMinutes == nil {
+	if c.Request == nil || c.Request.Body == nil {
+		response.ErrorFrom(c, infraerrors.BadRequest("INVALID_REQUEST", "interval_minutes is required"))
+		return
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 16384))
+	if err := dec.Decode(&req); err != nil || req.IntervalMinutes == nil {
 		response.ErrorFrom(c, infraerrors.BadRequest("INVALID_REQUEST", "interval_minutes is required"))
 		return
 	}
@@ -489,17 +532,8 @@ func (h *PelicanShowcaseHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 	payload = append(payload, '\n')
-	tmpPath := filepath.Join(h.baseDir, ".config.json.tmp")
 	cfgPath := filepath.Join(h.baseDir, "config.json")
-	//nolint:gosec // G703: baseDir comes from operator server config.
-	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
-		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to write showcase settings"))
-		return
-	}
-	//nolint:gosec // G703: baseDir comes from operator server config.
-	if err := os.Rename(tmpPath, cfgPath); err != nil {
-		//nolint:gosec // G703: baseDir comes from operator server config.
-		_ = os.Remove(tmpPath)
+	if err := writePelicanFileAtomic(h.baseDir, ".config-*.tmp", payload, cfgPath); err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to activate showcase settings"))
 		return
 	}
@@ -520,7 +554,8 @@ func (h *PelicanShowcaseHandler) RenderHTML(c *gin.Context) {
 	expStr := strings.TrimSpace(c.Query("exp"))
 	sig := strings.TrimSpace(c.Query("sig"))
 	exp, err := strconv.ParseInt(expStr, 10, 64)
-	if err != nil || sig == "" || exp < time.Now().Unix() {
+	nowUnix := time.Now().Unix()
+	if err != nil || sig == "" || exp < nowUnix {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
@@ -538,8 +573,17 @@ func (h *PelicanShowcaseHandler) RenderHTML(c *gin.Context) {
 	if c.Query("preview") == "1" {
 		htmlStr = injectPelicanPreviewFreezeShim(htmlStr)
 	}
+	maxAge := exp - nowUnix
+	if maxAge > 3600 {
+		maxAge = 3600
+	}
+	if maxAge < 0 {
+		maxAge = 0
+	}
 	c.Header("X-Frame-Options", "SAMEORIGIN")
+	c.Header("Cross-Origin-Opener-Policy", "same-origin")
+	c.Header("Cross-Origin-Resource-Policy", "same-origin")
 	c.Header("Content-Security-Policy", pelicanRenderCSP)
-	c.Header("Cache-Control", "public, max-age=3600, immutable")
+	c.Header("Cache-Control", fmt.Sprintf("private, max-age=%d", maxAge))
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(htmlStr))
 }

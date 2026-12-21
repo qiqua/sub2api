@@ -1,6 +1,8 @@
 <template>
   <Teleport to="body">
     <div
+      role="dialog"
+      aria-modal="true"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-6"
       @click.self="emit('close')"
     >
@@ -213,12 +215,16 @@ const iframeSrcDoc = computed(() => {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:16px;font-family:system-ui,-apple-system,sans-serif;background:${bg};color:${fg}}</style></head><body>${raw}</body></html>`
 })
 
+let copyTimer: number | null = null
+
 async function handleCopy() {
   try {
     await navigator.clipboard.writeText(props.code)
     copied.value = true
-    window.setTimeout(() => {
+    if (copyTimer !== null) window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => {
       copied.value = false
+      copyTimer = null
     }, 1600)
   } catch {
     copied.value = false

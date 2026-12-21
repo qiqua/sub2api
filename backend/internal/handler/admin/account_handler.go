@@ -197,6 +197,9 @@ type BulkUpdateAccountFilters struct {
 	Group       string `json:"group"`
 	Search      string `json:"search"`
 	PrivacyMode string `json:"privacy_mode"`
+	UsageWindow string `json:"usage_window"`
+	PlanType    string `json:"plan_type"`
+	IQStatus    string `json:"iq_status"`
 }
 
 // CheckMixedChannelRequest represents check mixed channel risk request

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 OAuthImportConfigRepository、OpenAIOAuthService、AdminService 与 OIDC ID Token 校验器
+ * [OUTPUT]: 对外提供 RegisterOAuthImportConfigRoutes、OAuth 导入门禁读写及 2FA 授权完成导入接口
+ * [POS]: internal/handler/admin 的 OAuth 安全导入配置与异步隐私同步扩展处理器
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package admin
 
 import (
@@ -85,17 +91,43 @@ func (h *AccountHandler) createImportedOAuth(ctx context.Context, input *service
 		return nil, false, infraerrors.New(http.StatusInternalServerError, "OAUTH_IMPORT_FAILED", "OAuth import did not return an account")
 	}
 	if err == nil && created && account.Schedulable && account.Platform == service.PlatformOpenAI && h.adminService != nil {
-		// The transaction is committed before the existing privacy workflow starts.
+		// Deep-copy account maps before spawning background privacy check to avoid racing with HTTP response serialization.
+		accountCopy := cloneImportedAccountForAsyncPrivacy(account)
 		go func() {
 			defer func() {
 				if recover() != nil {
-					slog.Warn("oauth_import_privacy_failed", "account_id", account.ID)
+					slog.Warn("oauth_import_privacy_failed", "account_id", accountCopy.ID)
 				}
 			}()
-			h.adminService.EnsureOpenAIPrivacy(context.Background(), account)
+			privacyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			h.adminService.EnsureOpenAIPrivacy(privacyCtx, accountCopy)
 		}()
 	}
 	return account, created, err
+}
+
+func cloneImportedAccountForAsyncPrivacy(src *service.Account) *service.Account {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.Credentials != nil {
+		cp.Credentials = make(map[string]any, len(src.Credentials))
+		for k, v := range src.Credentials {
+			cp.Credentials[k] = v
+		}
+	}
+	if src.Extra != nil {
+		cp.Extra = make(map[string]any, len(src.Extra))
+		for k, v := range src.Extra {
+			cp.Extra[k] = v
+		}
+	}
+	if len(src.GroupIDs) > 0 {
+		cp.GroupIDs = append([]int64(nil), src.GroupIDs...)
+	}
+	return &cp
 }
 
 // An imported file is never evidence of interactive MFA. Inspect only the ID token obtained

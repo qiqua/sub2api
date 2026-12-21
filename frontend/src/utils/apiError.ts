@@ -1,8 +1,8 @@
 /**
- * Centralized API error message extraction
- *
- * The API client interceptor rejects with a plain object: { status, code, message, error }
- * This utility extracts the user-facing message from any error shape.
+ * [INPUT]: 依赖 Axios/网关拦截器抛出的结构化错误对象与 vue-i18n 翻译函数
+ * [OUTPUT]: 导出 extractApiErrorMessage 与 extractI18nErrorMessage，统一提取并本地化用户可读错误文案
+ * [POS]: utils 的全局 API 错误解析工具，消除裸消息解析重复并避免缺失词条告警
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 
 interface ApiErrorLike {
@@ -53,10 +53,10 @@ type TranslateWithExistsFn = TranslateFn & { te?: (key: string) => boolean }
  * Example: "certSerial" → t('admin.settings.payment.field_certSerial') → "证书序列号".
  */
 function tryTranslate(t: TranslateFn, key: string, fallback: string): string {
-  const translated = t(key)
-  if (translated === key) return fallback
   const te = (t as TranslateWithExistsFn).te
   if (te && !te(key)) return fallback
+  const translated = t(key)
+  if (translated === key) return fallback
   return translated
 }
 

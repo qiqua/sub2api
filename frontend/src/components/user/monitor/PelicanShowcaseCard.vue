@@ -349,6 +349,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -364,7 +365,9 @@ import {
 } from '@/api/admin/pelicanShowcase'
 
 const { t, locale } = useI18n()
-const authStore = useAuthStore()
+const authStore = getActivePinia()
+  ? useAuthStore()
+  : ({ isAdmin: false } as ReturnType<typeof useAuthStore>)
 const appStore = useAppStore()
 
 const loading = ref(false)

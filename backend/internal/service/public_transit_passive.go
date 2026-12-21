@@ -213,11 +213,22 @@ func (s *PublicTransitService) SnapshotV2(ctx context.Context, baseURL string) (
 }
 
 func (s *PublicTransitService) SnapshotV2Range(ctx context.Context, baseURL, rawRange string) (*PublicTransitSnapshotV2, error) {
+	if s == nil || s.settingService == nil {
+		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
+	}
 	runtime := s.settingService.GetPublicTransitRuntime(ctx)
 	if !runtime.APIEnabled {
 		return nil, infraerrors.NotFound("PUBLIC_TRANSIT_DISABLED", "public transit snapshot is disabled")
 	}
-	return s.snapshotV2(ctx, baseURL, rawRange, runtime)
+	period := string(normalizePublicTransitPassiveRange(rawRange))
+	val, err := s.cachedOrLoad(publicTransitRuntimeCacheKey("v2", baseURL, period, runtime), func() (any, error) {
+		return s.snapshotV2(ctx, baseURL, period, runtime)
+	})
+	if err != nil {
+		return nil, err
+	}
+	snap, _ := val.(*PublicTransitSnapshotV2)
+	return snap, nil
 }
 
 func (s *PublicTransitService) snapshotV2(ctx context.Context, baseURL, rawRange string, runtime PublicTransitRuntime) (*PublicTransitSnapshotV2, error) {
