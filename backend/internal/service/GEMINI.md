@@ -14,6 +14,11 @@ account_iq_filter.go: 账号智商巡检状态、套餐类型与 Codex 窗口上
 account_priority_defaults.go: OpenAI OAuth 账号按套餐类型（Plus/Pro/Free）初始化默认调度优先级策略
 openai_gateway_passthrough.go: 处理 OpenAI 直通流式转发、首包超时切换、指纹收敛与模型级容量退避
 openai_gateway_response_handling.go: 解析上游 SSE 事件流、维护首输出暂存缓冲并在可见/语义 TTFT 模式下发送心跳
+openai_gateway_messages.go: 实现 Anthropic Messages 经 OpenAI Responses 上游转发及缓冲终态上下文超限/客户端错误识别
+openai_compact_stream_bridge.go: 将 OpenAI Compact JSON 响应与请求级确定性错误桥接为标准 SSE 帧序列
+openai_upstream_client_error.go: 识别确定性上游 400 客户端错误并隔离账号健康状态避免误切号与误拉黑
+api_key_auth_cache_impl.go: 实现 API Key L1/L2 认证快照缓存（v30 含密钥并发限额与分组 8K 图像单价）及跨实例失效广播
+gemini_interactions_service.go: 实现 Gemini Interactions API 多模态生成、8K 图像计价核算与 camelCase 用量解析
 openai_ws_client.go: OpenAI Responses WebSocket 上游连接建立、错误证据采样与帧收发客户端封装
 openai_plugin_transport.go: 串联 OpenAI OAuth 插件传输、账号质量熔断守卫、Codex zstd 请求压缩与 429 采样
 bps_exit_pool.go: BasisPoints 多出口代理池健康探测、会话粘性租约与无状态瞬态防泄漏负载均衡引擎

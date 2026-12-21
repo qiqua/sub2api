@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 internal/config、ristretto 本地缓存与 APIKeyAuthCacheRepository 二级 Redis 缓存接口
+ * [OUTPUT]: 对外提供 L1/L2 双层 API Key 认证快照缓存读写、版本校验（v30）与跨实例 Pub/Sub 失效通知实现
+ * [POS]: internal/service 的 API Key 鉴权热路径缓存引擎，与 api_key_auth_cache.go 及 api_key_service.go 协同工作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -14,7 +20,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: API key concurrency limit
+const apiKeyAuthSnapshotVersion = 30 // v30: API key concurrency limit + group image_price_8k
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -403,6 +409,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ImagePrice1K:                    apiKey.Group.ImagePrice1K,
 			ImagePrice2K:                    apiKey.Group.ImagePrice2K,
 			ImagePrice4K:                    apiKey.Group.ImagePrice4K,
+			ImagePrice8K:                    apiKey.Group.ImagePrice8K,
 			VideoRateIndependent:            apiKey.Group.VideoRateIndependent,
 			VideoRateMultiplier:             apiKey.Group.VideoRateMultiplier,
 			VideoPrice480P:                  apiKey.Group.VideoPrice480P,
@@ -515,6 +522,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ImagePrice1K:                    snapshot.Group.ImagePrice1K,
 			ImagePrice2K:                    snapshot.Group.ImagePrice2K,
 			ImagePrice4K:                    snapshot.Group.ImagePrice4K,
+			ImagePrice8K:                    snapshot.Group.ImagePrice8K,
 			VideoRateIndependent:            snapshot.Group.VideoRateIndependent,
 			VideoRateMultiplier:             snapshot.Group.VideoRateMultiplier,
 			VideoPrice480P:                  snapshot.Group.VideoPrice480P,

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Gin 上下文、ctxkey 请求模型标识、Ops 流错误标记与 gjson/sjson JSON 编解码工具
+ * [OUTPUT]: 对外提供 OpenAI Compact 非流式响应向客户端 SSE 帧序列与请求级失败事件桥接能力
+ * [POS]: internal/service 的 OpenAI Compact 流式兼容桥接层，被 openai_gateway_response_handling.go 与 gateway_context_rejection.go 调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 package service
 
 import (
@@ -133,12 +139,29 @@ func writeOpenAICompactSSEFailureWithCode(c *gin.Context, statusCode int, code, 
 }
 
 func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrType, code, message string) {
+	writeOpenAICompactSSEFailureEventWithOptions(c, statusCode, opsErrType, code, message, false)
+}
+
+func writeOpenAICompactSSERequestScopedFailureEvent(c *gin.Context, statusCode int, opsErrType, code, message string) {
+	writeOpenAICompactSSEFailureEventWithOptions(c, statusCode, opsErrType, code, message, true)
+}
+
+func writeOpenAICompactSSEFailureEventWithOptions(c *gin.Context, statusCode int, opsErrType, code, message string, requestScoped bool) {
 	if c == nil {
 		return
 	}
 	errorFields := map[string]any{"code": code, "message": message}
-	if code == contextRejectionCode && c.GetBool(OpsContextRejectionKey) {
-		errorFields["type"] = opsErrType
+	if requestScoped || (code == contextRejectionCode && c.GetBool(OpsContextRejectionKey)) {
+		if opsErrType != "" {
+			errorFields["type"] = opsErrType
+		}
+		MarkOpsStreamErrorValue(c, OpsStreamError{
+			ErrType:        opsErrType,
+			Code:           code,
+			Message:        message,
+			IntendedStatus: statusCode,
+			RequestScoped:  true,
+		})
 	} else {
 		MarkOpsStreamError(c, opsErrType, message, statusCode)
 	}

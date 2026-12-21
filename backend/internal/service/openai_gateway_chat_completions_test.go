@@ -1128,6 +1128,8 @@ func TestForwardAsChatCompletions_BufferedContextWindowResponseFailedReturnsErro
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
 	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Equal(t, "context_length_exceeded", gjson.GetBytes(rec.Body.Bytes(), "error.code").Str)
 	require.ErrorIs(t, err, ErrUpstreamContextRejection)
 }
@@ -1174,7 +1176,9 @@ func TestForwardAsChatCompletions_StreamContextWindowResponseFailedReturnsErrorW
 	require.False(t, errors.As(err, &failoverErr))
 	require.True(t, c.Writer.Written())
 	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.True(t, IsOpsRequestScopedError(c))
 	require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
+	require.Contains(t, rec.Body.String(), "invalid_request_error")
 	require.Equal(t, "context_length_exceeded", gjson.GetBytes(rec.Body.Bytes(), "error.code").Str)
 	require.ErrorIs(t, err, ErrUpstreamContextRejection)
 	require.NotContains(t, rec.Body.String(), "[DONE]")
