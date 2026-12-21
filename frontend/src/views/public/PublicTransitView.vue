@@ -340,7 +340,7 @@
 
 <script setup lang="ts">
 /**
- * [INPUT]: 依赖 getPublicTransitSnapshotAuto、MonitorCardGrid、PublicPassiveMonitorPanel 与 useChannelMonitorFormat
+ * [INPUT]: 依赖 getPublicTransitSnapshotAuto、publicTransitFormat、MonitorCardGrid、PublicPassiveMonitorPanel 与 useChannelMonitorFormat
  * [OUTPUT]: 渲染标准化公开中转披露页（公开分组倍率、模型单价、缓存命中率与 V1/V2/V3 可用性监控）
  * [POS]: views/public 的公开资料页主视图，同时供 /public/transit 访客页与 /admin/public-transit 后台预览页复用
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -355,16 +355,31 @@ import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
 import PublicPassiveMonitorPanel from '@/features/channel-monitor-v2/PublicPassiveMonitorPanel.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
-import type { MonitorStatus, Provider, UserMonitorDetail, UserMonitorView } from '@/api/channelMonitor'
+import type { UserMonitorDetail, UserMonitorView } from '@/api/channelMonitor'
 import {
   getPublicTransitSnapshotAuto,
-  type PublicTransitCacheUsageWindow,
   type PublicTransitGroup,
   type PublicTransitModel,
   type PublicTransitMonitor,
   type PublicTransitSnapshot,
   type PublicTransitSnapshotV2
 } from '@/api/publicTransit'
+import {
+  cacheUsageBadgeClass,
+  formatCompactUsd,
+  formatDate,
+  formatModelTokenPrice,
+  formatMultiplier,
+  formatPrice,
+  multiplierBadgeClass,
+  normalizeStatus,
+  platformIconShellClass,
+  platformLabel,
+  platformTextClass,
+  publicMonitorToUserDetail,
+  publicMonitorToUserView,
+  totalCacheUsageRow
+} from './publicTransitFormat'
 
 const props = defineProps<{ adminPreview?: boolean }>()
 const adminPreview = computed(() => props.adminPreview === true)
@@ -462,6 +477,8 @@ const selectedMonitorDetail = computed(() => {
 // 异步加载、价格格式化与适配器转换
 // ============================================================================
 
+let passiveRequestSeq = 0
+
 function setPassiveRange(range: PassiveRange) {
   if (passiveRange.value === range) return
   passiveRange.value = range
@@ -469,46 +486,25 @@ function setPassiveRange(range: PassiveRange) {
 }
 
 async function reloadPassive() {
+  const reqSeq = ++passiveRequestSeq
   passiveLoading.value = true
   try {
     const result = await getPublicTransitSnapshotAuto({
       range: passiveRange.value,
       cacheBust: adminPreview.value ? Date.now() : undefined
     })
+    if (reqSeq !== passiveRequestSeq) return
     snapshot.value = result
     passiveSnapshot.value = 'passive_monitoring' in result ? result : null
     passiveError.value = ''
   } catch (reason) {
+    if (reqSeq !== passiveRequestSeq) return
     passiveError.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
-    passiveLoading.value = false
+    if (reqSeq === passiveRequestSeq) {
+      passiveLoading.value = false
+    }
   }
-}
-
-function formatPrice(value?: number) {
-  if (value == null) return '-'
-  if (!Number.isFinite(value)) return '-'
-  const abs = Math.abs(value)
-  const fractionDigits = abs > 0 && abs < 0.000001 ? 10 : 8
-  const normalized = value.toFixed(fractionDigits).replace(/\.?0+$/, '')
-  return `$${normalized}`
-}
-
-function formatTokenPrice(value?: number) {
-  if (value == null || !Number.isFinite(value)) return '-'
-  return formatCompactUsd(value * 1_000_000)
-}
-
-function formatModelTokenPrice(model: PublicTransitModel, value?: number) {
-  if (model.billing_mode === 'per_request') return '-'
-  return formatTokenPrice(value)
-}
-
-function formatCompactUsd(value: number) {
-  const abs = Math.abs(value)
-  const fractionDigits = abs >= 100 ? 2 : abs >= 1 ? 4 : 6
-  const normalized = value.toFixed(fractionDigits).replace(/\.?0+$/, '')
-  return `$${normalized}`
 }
 
 function requestPriceParts(model: PublicTransitModel) {
@@ -539,148 +535,6 @@ function formatPriceSource(value?: string) {
   return value || '-'
 }
 
-function platformLabel(platform: string) {
-  switch (platform) {
-    case 'anthropic':
-      return 'Anthropic'
-    case 'openai':
-      return 'OpenAI'
-    case 'gemini':
-      return 'Gemini'
-    case 'antigravity':
-      return 'Antigravity'
-    case 'grok':
-      return 'Grok'
-    default:
-      return platform
-  }
-}
-
-function platformIconShellClass(platform: string) {
-  switch (platform) {
-    case 'anthropic':
-      return 'bg-orange-50 text-orange-600 ring-1 ring-orange-100 dark:bg-orange-950/30 dark:text-orange-300 dark:ring-orange-900/50'
-    case 'openai':
-      return 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:ring-emerald-900/50'
-    case 'gemini':
-      return 'bg-sky-50 text-sky-600 ring-1 ring-sky-100 dark:bg-sky-950/30 dark:text-sky-300 dark:ring-sky-900/50'
-    case 'antigravity':
-      return 'bg-purple-50 text-purple-600 ring-1 ring-purple-100 dark:bg-purple-950/30 dark:text-purple-300 dark:ring-purple-900/50'
-    case 'grok':
-      return 'bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
-    default:
-      return 'bg-gray-100 text-gray-600 ring-1 ring-gray-200 dark:bg-dark-800 dark:text-dark-300 dark:ring-dark-700'
-  }
-}
-
-function platformTextClass(platform: string) {
-  switch (platform) {
-    case 'anthropic':
-      return 'text-orange-600 dark:text-orange-300'
-    case 'openai':
-      return 'text-emerald-600 dark:text-emerald-300'
-    case 'gemini':
-      return 'text-sky-600 dark:text-sky-300'
-    case 'antigravity':
-      return 'text-purple-600 dark:text-purple-300'
-    case 'grok':
-      return 'text-slate-600 dark:text-slate-300'
-    default:
-      return 'text-gray-500 dark:text-dark-400'
-  }
-}
-
-function formatPercent(value: number) {
-  return `${value.toFixed(1)}%`
-}
-
-function formatMultiplier(value: number) {
-  if (!Number.isFinite(value)) return '-'
-  const normalized = Number.isInteger(value) ? value.toFixed(0) : value.toFixed(3).replace(/\.?0+$/, '')
-  return `${normalized}x`
-}
-
-function multiplierBadgeClass(value: number) {
-  if (!Number.isFinite(value)) {
-    return 'bg-gray-100 text-gray-500 ring-gray-200 dark:bg-dark-800 dark:text-dark-300 dark:ring-dark-700'
-  }
-  if (value <= 0.25) {
-    return 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900/60'
-  }
-  if (value < 1) {
-    return 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:ring-teal-900/60'
-  }
-  if (value === 1) {
-    return 'bg-slate-50 text-slate-700 ring-slate-200 dark:bg-dark-800 dark:text-dark-200 dark:ring-dark-700'
-  }
-  if (value <= 2) {
-    return 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900/60'
-  }
-  return 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/60'
-}
-
-function formatTokenCompact(value?: number) {
-  const safe = value != null && Number.isFinite(value) ? value : 0
-  if (safe >= 1_000_000_000) return `${(safe / 1_000_000_000).toFixed(1)}B`
-  if (safe >= 1_000_000) return `${(safe / 1_000_000).toFixed(1)}M`
-  if (safe >= 1_000) return `${(safe / 1_000).toFixed(1)}K`
-  return String(safe)
-}
-
-function totalCacheUsageRow(group: PublicTransitGroup) {
-  return cacheUsageRow(group.cache_usage?.total)
-}
-
-function cacheUsageBadgeClass(group: PublicTransitGroup) {
-  const usage = group.cache_usage?.total
-  const rate = usage?.cache_hit_rate ?? 0
-  const hasCacheTokens = (usage?.cache_read_tokens ?? 0) > 0 || (usage?.cache_creation_tokens ?? 0) > 0
-  if (!hasCacheTokens && rate <= 0) {
-    return 'bg-gray-50 text-gray-500 ring-gray-100 dark:bg-dark-900 dark:text-dark-300 dark:ring-dark-800'
-  }
-  if (rate >= 80) {
-    return 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/35 dark:text-emerald-300 dark:ring-emerald-900/60'
-  }
-  if (rate >= 50) {
-    return 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/35 dark:text-sky-300 dark:ring-sky-900/60'
-  }
-  if (rate > 0) {
-    return 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-900/60'
-  }
-  return 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/35 dark:text-rose-300 dark:ring-rose-900/60'
-}
-
-function cacheUsageRow(usage?: PublicTransitCacheUsageWindow) {
-  return {
-    rate: formatPercent(usage?.cache_hit_rate ?? 0),
-    read: formatTokenCompact(usage?.cache_read_tokens),
-    create: formatTokenCompact(usage?.cache_creation_tokens)
-  }
-}
-
-function formatDate(value: string) {
-  if (!value) return '-'
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(new Date(value))
-}
-
-function normalizeStatus(status: string): MonitorStatus {
-  if (status === 'operational' || status === 'degraded' || status === 'failed' || status === 'error') {
-    return status
-  }
-  return 'error'
-}
-
-function normalizeProvider(provider: string): Provider {
-  if (provider === 'anthropic' || provider === 'gemini') return provider
-  return 'openai'
-}
-
 function groupKey(group: Pick<PublicTransitGroup, 'name' | 'platform'>) {
   return `${group.platform}:${group.name}`
 }
@@ -704,60 +558,6 @@ function monitorSummaryForGroup(group: PublicTransitGroup) {
   }
 }
 
-function publicMonitorToUserView(item: PublicTransitMonitor, id: number): UserMonitorView {
-  return {
-    id,
-    name: item.name,
-    provider: normalizeProvider(item.provider),
-    group_name: item.group_name || '',
-    primary_model: item.primary_model,
-    primary_status: normalizeStatus(item.primary_status),
-    primary_latency_ms: item.latest_latency_ms ?? null,
-    primary_ping_latency_ms: item.latest_ping_latency_ms ?? null,
-    availability_7d: item.availability_7d,
-    extra_models: (item.extra_models || []).map((m) => ({
-      model: m.model,
-      status: normalizeStatus(m.status),
-      latency_ms: m.latency_ms ?? null
-    })),
-    timeline: (item.timeline || []).map((point) => ({
-      status: normalizeStatus(point.status),
-      latency_ms: point.latency_ms ?? null,
-      ping_latency_ms: point.ping_latency_ms ?? null,
-      checked_at: point.checked_at
-    }))
-  }
-}
-
-function publicMonitorToUserDetail(item: PublicTransitMonitor, id: number): UserMonitorDetail {
-  const models = item.models?.length
-    ? item.models
-    : [{
-        model: item.primary_model,
-        latest_status: item.primary_status,
-        latest_latency_ms: item.latest_latency_ms,
-        availability_7d: item.availability_7d,
-        availability_15d: item.availability_15d,
-        availability_30d: item.availability_30d,
-        avg_latency_7d_ms: item.avg_latency_7d_ms
-      }]
-  return {
-    id,
-    name: item.name,
-    provider: normalizeProvider(item.provider),
-    group_name: item.group_name || '',
-    models: models.map((m) => ({
-      model: m.model,
-      latest_status: normalizeStatus(m.latest_status),
-      latest_latency_ms: m.latest_latency_ms ?? null,
-      availability_7d: m.availability_7d,
-      availability_15d: m.availability_15d,
-      availability_30d: m.availability_30d,
-      avg_latency_7d_ms: m.avg_latency_7d_ms ?? null
-    }))
-  }
-}
-
 function openMonitorDetail(item: UserMonitorView) {
   selectedMonitorId.value = item.id
   showMonitorDetail.value = true
@@ -768,6 +568,7 @@ async function copy(value: string) {
 }
 
 onMounted(async () => {
+  const reqSeq = ++passiveRequestSeq
   loading.value = true
   error.value = ''
   passiveError.value = ''
@@ -777,14 +578,19 @@ onMounted(async () => {
       range: passiveRange.value,
       cacheBust: previewCacheBust
     })
+    if (reqSeq !== passiveRequestSeq) return
     snapshot.value = result
     if ('passive_monitoring' in result) {
       passiveSnapshot.value = result
     }
   } catch (reason) {
+    if (reqSeq !== passiveRequestSeq) return
     error.value = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    if (reqSeq === passiveRequestSeq) {
+      loading.value = false
+    }
   }
-  loading.value = false
 })
 </script>
 

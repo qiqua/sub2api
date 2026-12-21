@@ -9189,7 +9189,6 @@ import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
-import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
   normalizeRechargeBonusMode,
   normalizeRechargeBonusTiers,
@@ -9197,8 +9196,6 @@ import {
   type RechargeBonusMode,
   type RechargeBonusTierDraft,
 } from "@/utils/rechargeBonus";
-import RegistrationEmailBlacklistEditor from "@/components/admin/settings/RegistrationEmailBlacklistEditor.vue";
-import OpenAIFastPolicyUserSelector from "@/views/admin/settings/OpenAIFastPolicyUserSelector.vue";
 import { useClipboard } from "@/composables/useClipboard";
 import {
   useStepUp,
@@ -9206,14 +9203,35 @@ import {
   isStepUpBlocked,
   stepUpBlockReason,
 } from "@/composables/useStepUp";
-import ExcelBpsSettings from "@/components/admin/settings/ExcelBpsSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 
-const PaymentProviderList = defineAsyncComponent(() => import("@/components/payment/PaymentProviderList.vue"));
-const PaymentProviderDialog = defineAsyncComponent(() => import("@/components/payment/PaymentProviderDialog.vue"));
-const BackupSettings = defineAsyncComponent(() => import("@/views/admin/BackupView.vue"));
-const EmailTemplateEditor = defineAsyncComponent(() => import("@/views/admin/settings/EmailTemplateEditor.vue"));
-const AdminAccessKeysSettings = defineAsyncComponent(() => import("@/components/admin/settings/AdminAccessKeysSettings.vue"));
+const RechargeBonusTierEditor = defineAsyncComponent(() =>
+  import("@/components/admin/settings/RechargeBonusTierEditor.vue").then((m) => m.default)
+);
+const RegistrationEmailBlacklistEditor = defineAsyncComponent(() =>
+  import("@/components/admin/settings/RegistrationEmailBlacklistEditor.vue").then((m) => m.default)
+);
+const OpenAIFastPolicyUserSelector = defineAsyncComponent(() =>
+  import("@/views/admin/settings/OpenAIFastPolicyUserSelector.vue").then((m) => m.default)
+);
+const ExcelBpsSettings = defineAsyncComponent(() =>
+  import("@/components/admin/settings/ExcelBpsSettings.vue").then((m) => m.default)
+);
+const PaymentProviderList = defineAsyncComponent(() =>
+  import("@/components/payment/PaymentProviderList.vue").then((m) => m.default)
+);
+const PaymentProviderDialog = defineAsyncComponent(() =>
+  import("@/components/payment/PaymentProviderDialog.vue").then((m) => m.default)
+);
+const BackupSettings = defineAsyncComponent(() =>
+  import("@/views/admin/BackupView.vue").then((m) => m.default)
+);
+const EmailTemplateEditor = defineAsyncComponent(() =>
+  import("@/views/admin/settings/EmailTemplateEditor.vue").then((m) => m.default)
+);
+const AdminAccessKeysSettings = defineAsyncComponent(() =>
+  import("@/components/admin/settings/AdminAccessKeysSettings.vue").then((m) => m.default)
+);
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";

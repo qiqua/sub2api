@@ -1,6 +1,14 @@
 package admin
 
+/**
+ * [INPUT]: 依赖 testing、sync 与 AccountHealthCheck 纯函数及任务存储组件
+ * [OUTPUT]: 验证账号巡检并发度/批大小裁剪、游标分页、错误分类与任务存储并发淘汰取消安全性
+ * [POS]: 位于 internal/handler/admin 单元测试套件，守护批量健康巡检边界契约
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
+	"sync"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -242,5 +250,74 @@ func TestClassifyAccountHealthCheckError(t *testing.T) {
 				t.Fatalf("error code = %q, want %q", gotCode, tt.wantCode)
 			}
 		})
+	}
+}
+
+func TestAccountHealthCheckJobStoreConcurrentUniqueIDsAndPruneCancelsEvicted(t *testing.T) {
+	store := newAccountHealthCheckJobStore(2)
+	canceled := false
+	first := store.create(accountHealthCheckBatch{
+		Accounts: []service.Account{{ID: 1, Name: "a1", Schedulable: true}},
+		Limit:    10,
+	})
+	store.setCancel(first.ID, func() { canceled = true })
+
+	second := store.create(accountHealthCheckBatch{
+		Accounts: []service.Account{{ID: 2, Name: "a2", Schedulable: true}},
+		Limit:    10,
+	})
+	if first.ID == second.ID {
+		t.Fatalf("expected distinct job IDs, got %q", first.ID)
+	}
+	if canceled {
+		t.Fatal("first job should not be canceled before exceeding maxJobs")
+	}
+
+	third := store.create(accountHealthCheckBatch{
+		Accounts: []service.Account{{ID: 3, Name: "a3", Schedulable: true}},
+		Limit:    10,
+	})
+	if !canceled {
+		t.Fatal("evicted running job must invoke cancel func on prune")
+	}
+	if _, ok := store.get(first.ID); ok {
+		t.Fatal("evicted job should no longer exist in store")
+	}
+
+	store.updateResult(third.ID, AccountHealthCheckResult{
+		AccountID: 3,
+		Status:    AccountHealthStatusUnavailable,
+		Category:  AccountHealthCategoryProxyError,
+	})
+	snapshot, ok := store.get(third.ID)
+	if !ok {
+		t.Fatal("expected third job to exist")
+	}
+	snapshot.Summary.ByCategory[AccountHealthCategoryProxyError] = 999
+
+	fresh, _ := store.get(third.ID)
+	if fresh.Summary.ByCategory[AccountHealthCategoryProxyError] != 1 {
+		t.Fatalf("mutating returned job snapshot must not corrupt store state, got %d", fresh.Summary.ByCategory[AccountHealthCategoryProxyError])
+	}
+
+	var wg sync.WaitGroup
+	ids := make(chan string, 16)
+	bigStore := newAccountHealthCheckJobStore(32)
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			j := bigStore.create(accountHealthCheckBatch{Limit: 5})
+			ids <- j.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	seen := make(map[string]struct{}, 16)
+	for id := range ids {
+		if _, dup := seen[id]; dup {
+			t.Fatalf("duplicate concurrent job ID %q", id)
+		}
+		seen[id] = struct{}{}
 	}
 }

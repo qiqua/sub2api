@@ -1,5 +1,12 @@
 package admin
 
+/**
+ * [INPUT]: 依赖 AdminService、AccountTestService、RateLimitService 与内存有界巡检任务存储
+ * [OUTPUT]: 对外提供 AccountHandler 的 CreateHealthCheckJob、GetHealthCheckJob、ListHealthCheckJobResults 与 CancelHealthCheckJob 接口
+ * [POS]: 位于 internal/handler/admin 批量账号健康巡检控制器，支持游标分页、并发限流、单号超时保护与随时取消
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"context"
 	"fmt"
@@ -48,6 +55,7 @@ const (
 	maxAccountHealthCheckLimit           = 500
 	maxAccountHealthCheckJobs            = 30
 	accountHealthCheckPageSize           = 1000
+	accountHealthCheckProbeTimeout       = 90 * time.Second
 )
 
 var (
@@ -121,6 +129,7 @@ type accountHealthCheckBatch struct {
 type accountHealthCheckJobStore struct {
 	mu      sync.RWMutex
 	maxJobs int
+	nextSeq uint64
 	jobs    map[string]*accountHealthCheckJobState
 	order   []string
 }
@@ -133,12 +142,33 @@ func newAccountHealthCheckJobStore(maxJobs int) *accountHealthCheckJobStore {
 	}
 }
 
+func cloneAccountHealthCheckJob(job AccountHealthCheckJob) AccountHealthCheckJob {
+	out := job
+	if job.StartedAt != nil {
+		t := *job.StartedAt
+		out.StartedAt = &t
+	}
+	if job.FinishedAt != nil {
+		t := *job.FinishedAt
+		out.FinishedAt = &t
+	}
+	if job.Summary.ByCategory != nil {
+		byCat := make(map[string]int, len(job.Summary.ByCategory))
+		for k, v := range job.Summary.ByCategory {
+			byCat[k] = v
+		}
+		out.Summary.ByCategory = byCat
+	}
+	return out
+}
+
 func (s *accountHealthCheckJobStore) create(batch accountHealthCheckBatch) AccountHealthCheckJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	jobID := fmt.Sprintf("%d", now.UnixNano())
+	s.nextSeq++
+	jobID := fmt.Sprintf("%d-%d", now.UnixNano(), s.nextSeq)
 	state := &accountHealthCheckJobState{
 		job: AccountHealthCheckJob{
 			ID:         jobID,
@@ -170,14 +200,26 @@ func (s *accountHealthCheckJobStore) create(batch accountHealthCheckBatch) Accou
 	s.jobs[jobID] = state
 	s.order = append(s.order, jobID)
 	s.pruneLocked()
-	return state.job
+	return cloneAccountHealthCheckJob(state.job)
 }
 
 func (s *accountHealthCheckJobStore) setCancel(jobID string, cancel context.CancelFunc) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if state, ok := s.jobs[jobID]; ok {
+		if state.job.Status == accountHealthJobStatusCanceled {
+			s.mu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+			return
+		}
 		state.cancel = cancel
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -188,7 +230,7 @@ func (s *accountHealthCheckJobStore) get(jobID string) (AccountHealthCheckJob, b
 	if !ok {
 		return AccountHealthCheckJob{}, false
 	}
-	return state.job, true
+	return cloneAccountHealthCheckJob(state.job), true
 }
 
 func (s *accountHealthCheckJobStore) listResults(jobID, status, category string) ([]AccountHealthCheckResult, bool) {
@@ -246,14 +288,22 @@ func (s *accountHealthCheckJobStore) updateResult(jobID string, result AccountHe
 
 func (s *accountHealthCheckJobStore) finish(jobID, status, errMsg string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	state, ok := s.jobs[jobID]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
 	if state.job.Status == accountHealthJobStatusCanceled && status == accountHealthJobStatusCompleted {
+		cancel := state.cancel
+		state.cancel = nil
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
 		return
 	}
+	cancel := state.cancel
+	state.cancel = nil
 	now := time.Now()
 	state.job.Status = status
 	state.job.Error = errMsg
@@ -262,6 +312,10 @@ func (s *accountHealthCheckJobStore) finish(jobID, status, errMsg string) {
 	state.job.Summary = summarizeAccountHealthCheckResultsLocked(state)
 	if status == accountHealthJobStatusCanceled && (state.job.Summary.Pending > 0 || state.job.Summary.Checking > 0) {
 		state.job.HasMore = true
+	}
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -273,11 +327,12 @@ func (s *accountHealthCheckJobStore) cancel(jobID string) (AccountHealthCheckJob
 		return AccountHealthCheckJob{}, false
 	}
 	if state.job.Status == accountHealthJobStatusCompleted || state.job.Status == accountHealthJobStatusFailed {
-		job := state.job
+		job := cloneAccountHealthCheckJob(state.job)
 		s.mu.Unlock()
 		return job, true
 	}
 	cancel := state.cancel
+	state.cancel = nil
 	now := time.Now()
 	state.job.Status = accountHealthJobStatusCanceled
 	state.job.FinishedAt = &now
@@ -286,7 +341,7 @@ func (s *accountHealthCheckJobStore) cancel(jobID string) (AccountHealthCheckJob
 	if state.job.Summary.Pending > 0 || state.job.Summary.Checking > 0 {
 		state.job.HasMore = true
 	}
-	job := state.job
+	job := cloneAccountHealthCheckJob(state.job)
 	s.mu.Unlock()
 
 	if cancel != nil {
@@ -296,10 +351,22 @@ func (s *accountHealthCheckJobStore) cancel(jobID string) (AccountHealthCheckJob
 }
 
 func (s *accountHealthCheckJobStore) pruneLocked() {
+	evicted := false
 	for s.maxJobs > 0 && len(s.order) > s.maxJobs {
 		oldest := s.order[0]
+		s.order[0] = ""
 		s.order = s.order[1:]
+		if oldState := s.jobs[oldest]; oldState != nil && oldState.cancel != nil {
+			oldState.cancel()
+			oldState.cancel = nil
+		}
 		delete(s.jobs, oldest)
+		evicted = true
+	}
+	if evicted && cap(s.order) > s.maxJobs*2 {
+		compacted := make([]string, len(s.order), s.maxJobs)
+		copy(compacted, s.order)
+		s.order = compacted
 	}
 }
 
@@ -462,7 +529,9 @@ accountLoop:
 			}
 			accountHealthCheckJobs.updateResult(jobID, checking)
 
-			testResult, err := h.accountTestService.RunTestBackground(ctx, accountCopy.ID, modelID)
+			probeCtx, probeCancel := context.WithTimeout(ctx, accountHealthCheckProbeTimeout)
+			testResult, err := h.accountTestService.RunTestBackground(probeCtx, accountCopy.ID, modelID)
+			probeCancel()
 			if ctx.Err() != nil {
 				return
 			}

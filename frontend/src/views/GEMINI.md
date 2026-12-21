@@ -3,10 +3,11 @@
 
 Member list
 HomeView.vue: 按站点配置分发自定义首页、紧凑首页或默认公共落地页并同步深色主题状态
-public/PublicTransitView.vue: 渲染公开中转服务披露页与被动监控可用性面板
+public/PublicTransitView.vue: 渲染公开中转服务披露页与被动监控可用性面板，引入请求序号防竞态守卫
+public/publicTransitFormat.ts: 提供公开披露页的全平台标签着色、价格倍率格式化与监控数据转换纯函数
 user/: 承载用户端控制台视图模块（详见 user/GEMINI.md，含 AI Studio、密钥、用量与排行页）
-admin/AccountsView.vue: 管理上游账号池、代理绑定与配额状态，通过 defineAsyncComponent 与懒挂载拆分全部 13 个管理弹窗
-admin/SettingsView.vue: 提供系统全局配置多标签页工作台，异步按需拆分备份、邮件模板、支付渠道与访问密钥子面板
+admin/AccountsView.vue: 管理上游账号池、代理绑定与配额状态，通过 defineAsyncComponent 与 useLazyModalMount 拆分全部 13 个管理弹窗
+admin/SettingsView.vue: 提供系统全局配置多标签页工作台，异步按需拆分备份、邮件模板、支付渠道、充值阶梯、Excel 代理池与黑名单子面板
 admin/GroupsView.vue: 管理流量分组、多平台复合路由与模型计费，异步拆分倍率覆盖与 RPM 限流弹窗
 admin/UsersView.vue: 管理全站用户目录与平台用量明细，异步拆分全部 10 个余额、配额、密钥与分组管理弹窗
 admin/PriceCatalogView.vue: 管理全局模型价格目录、上游价格源同步与差异审核

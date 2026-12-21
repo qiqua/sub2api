@@ -225,7 +225,8 @@
  * [POS]: views/admin 的渠道监控运营总控页（/admin/channel-monitor），按当前标签页与弹窗状态懒加载重组件
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch, type Ref } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
+import { useLazyModalMount } from '@/composables/useLazyModalMount'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -272,14 +273,6 @@ const V3SettingsPanel = defineAsyncComponent(() =>
 const PelicanShowcaseCard = defineAsyncComponent(() =>
   import('@/components/user/monitor/PelicanShowcaseCard.vue').then((m) => m.default)
 )
-
-function useLazyModalMount(visible: Ref<boolean>) {
-  const mounted = ref(visible.value)
-  watch(visible, (next) => {
-    if (next) mounted.value = true
-  })
-  return mounted
-}
 
 const { t } = useI18n()
 const appStore = useAppStore()

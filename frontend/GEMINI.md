@@ -8,6 +8,7 @@ src/style.css: 定义全局设计令牌、深浅色主题表面样式与侧边�
 src/api/: HTTP 接口客户端分层（含 admin/accounts.ts、admin/priceCatalog.ts、publicTransit.ts 等）
 src/i18n/: 中英双语本地化运行时，将公共/用户端 core 词条与管理后台 adminLazy 词条按路由域按需拆分加载
 src/router/index.ts: 注册公共页、用户工作台、AI Studio 与管理后台路由守卫、简易模式拦截及管理端词条预加载
+src/composables/useLazyModalMount.ts: 提供弹窗与低频抽屉的粘性首次挂载状态管理，避免未打开重组件首屏实例化
 src/stores/: 管理全局应用公开配置、登录会话、公告状态、管理端设置与新手指引状态
 src/components/home/YuyuLanding.vue: 渲染「小明 API」公共落地页、SDK 代码示例复制、语言切换与深浅色主题切换
 src/components/layout/: 提供 AppLayout 单滚动容器骨架、AnnouncementTicker 顶栏轮播、AppSidebar 导航菜单与 AuthLayout 认证外壳

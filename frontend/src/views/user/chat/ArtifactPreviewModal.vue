@@ -144,6 +144,7 @@
             <iframe
               :title="t('chatStudio.preview.title')"
               sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
+              referrerpolicy="no-referrer"
               :srcdoc="iframeSrcDoc"
               class="h-full w-full border-0 bg-white"
             />
@@ -177,7 +178,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const viewport = ref<'desktop' | 'mobile'>('desktop')
-const darkCanvas = ref(false)
+const darkCanvas = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
 const copied = ref(false)
 
 const normalizedLang = computed(() => (props.lang || 'html').trim().toLowerCase())

@@ -426,7 +426,7 @@ func (h *PelicanShowcaseHandler) Trigger(c *gin.Context) {
 
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.MkdirAll(h.baseDir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "TRIGGER_FAILED", "message": "failed to prepare showcase directory"})
+		response.ErrorFrom(c, infraerrors.InternalServer("TRIGGER_FAILED", "failed to prepare showcase directory"))
 		return
 	}
 	payload, _ := json.Marshal(map[string]string{
@@ -437,14 +437,14 @@ func (h *PelicanShowcaseHandler) Trigger(c *gin.Context) {
 	trigPath := filepath.Join(h.baseDir, ".trigger")
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "TRIGGER_FAILED", "message": "failed to write trigger file"})
+		response.ErrorFrom(c, infraerrors.InternalServer("TRIGGER_FAILED", "failed to write trigger file"))
 		return
 	}
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.Rename(tmpPath, trigPath); err != nil {
 		//nolint:gosec // G703: baseDir comes from operator server config.
 		_ = os.Remove(tmpPath)
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "TRIGGER_FAILED", "message": "failed to activate trigger file"})
+		response.ErrorFrom(c, infraerrors.InternalServer("TRIGGER_FAILED", "failed to activate trigger file"))
 		return
 	}
 
@@ -476,7 +476,7 @@ func (h *PelicanShowcaseHandler) UpdateSettings(c *gin.Context) {
 	}
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.MkdirAll(h.baseDir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "SETTINGS_WRITE_FAILED", "message": "failed to prepare showcase directory"})
+		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to prepare showcase directory"))
 		return
 	}
 	updatedAt := time.Now().Format(time.RFC3339)
@@ -485,7 +485,7 @@ func (h *PelicanShowcaseHandler) UpdateSettings(c *gin.Context) {
 		UpdatedAt:       updatedAt,
 	}, "", "  ")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "SETTINGS_WRITE_FAILED", "message": "failed to serialize showcase settings"})
+		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to serialize showcase settings"))
 		return
 	}
 	payload = append(payload, '\n')
@@ -493,14 +493,14 @@ func (h *PelicanShowcaseHandler) UpdateSettings(c *gin.Context) {
 	cfgPath := filepath.Join(h.baseDir, "config.json")
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "SETTINGS_WRITE_FAILED", "message": "failed to write showcase settings"})
+		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to write showcase settings"))
 		return
 	}
 	//nolint:gosec // G703: baseDir comes from operator server config.
 	if err := os.Rename(tmpPath, cfgPath); err != nil {
 		//nolint:gosec // G703: baseDir comes from operator server config.
 		_ = os.Remove(tmpPath)
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "SETTINGS_WRITE_FAILED", "message": "failed to activate showcase settings"})
+		response.ErrorFrom(c, infraerrors.InternalServer("SETTINGS_WRITE_FAILED", "failed to activate showcase settings"))
 		return
 	}
 	response.Success(c, gin.H{

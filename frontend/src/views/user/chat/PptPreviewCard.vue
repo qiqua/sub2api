@@ -198,10 +198,40 @@
                 class="rounded-xl border p-3.5"
                 :style="{ backgroundColor: themeSpec.cardBg, borderColor: themeSpec.border }"
               >
-                <div class="mb-2 text-xs font-bold sm:text-sm" :style="{ color: themeSpec.accent }">
+                <input
+                  v-if="inlineEdit"
+                  v-model="currentSlide.leftTitle"
+                  placeholder="01"
+                  class="mb-2 w-full rounded border px-2 py-0.5 text-xs font-bold sm:text-sm"
+                  :style="{ color: themeSpec.accent, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                  @change="emitDeckChange"
+                />
+                <div v-else class="mb-2 text-xs font-bold sm:text-sm" :style="{ color: themeSpec.accent }">
                   {{ currentSlide.leftTitle || '01' }}
                 </div>
-                <ul class="space-y-1.5 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
+                <template v-if="inlineEdit">
+                  <div v-for="(_, bi) in currentSlide.leftBullets || []" :key="bi" class="mb-1.5 flex items-center gap-1">
+                    <input
+                      v-model="currentSlide.leftBullets![bi]"
+                      class="flex-1 rounded border px-2 py-0.5 text-xs"
+                      :style="{ color: themeSpec.text, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                      @change="emitDeckChange"
+                    />
+                    <button type="button" class="rounded p-0.5 text-red-500 hover:bg-red-500/10" @click="removeColumnBullet('leftBullets', bi)">
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium"
+                    :style="{ color: themeSpec.accent, borderColor: themeSpec.border }"
+                    @click="addColumnBullet('leftBullets')"
+                  >
+                    <Icon name="plus" size="xs" />
+                    {{ t('chatStudio.ppt.addBullet') }}
+                  </button>
+                </template>
+                <ul v-else class="space-y-1.5 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
                   <li v-for="(b, bi) in currentSlide.leftBullets || []" :key="bi" class="flex items-start gap-1.5">
                     <span :style="{ color: themeSpec.accent }">•</span>
                     <span>{{ b }}</span>
@@ -212,10 +242,40 @@
                 class="rounded-xl border p-3.5"
                 :style="{ backgroundColor: themeSpec.cardBg, borderColor: themeSpec.border }"
               >
-                <div class="mb-2 text-xs font-bold sm:text-sm" :style="{ color: themeSpec.accent }">
+                <input
+                  v-if="inlineEdit"
+                  v-model="currentSlide.rightTitle"
+                  placeholder="02"
+                  class="mb-2 w-full rounded border px-2 py-0.5 text-xs font-bold sm:text-sm"
+                  :style="{ color: themeSpec.accent, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                  @change="emitDeckChange"
+                />
+                <div v-else class="mb-2 text-xs font-bold sm:text-sm" :style="{ color: themeSpec.accent }">
                   {{ currentSlide.rightTitle || '02' }}
                 </div>
-                <ul class="space-y-1.5 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
+                <template v-if="inlineEdit">
+                  <div v-for="(_, bi) in currentSlide.rightBullets || []" :key="bi" class="mb-1.5 flex items-center gap-1">
+                    <input
+                      v-model="currentSlide.rightBullets![bi]"
+                      class="flex-1 rounded border px-2 py-0.5 text-xs"
+                      :style="{ color: themeSpec.text, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                      @change="emitDeckChange"
+                    />
+                    <button type="button" class="rounded p-0.5 text-red-500 hover:bg-red-500/10" @click="removeColumnBullet('rightBullets', bi)">
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium"
+                    :style="{ color: themeSpec.accent, borderColor: themeSpec.border }"
+                    @click="addColumnBullet('rightBullets')"
+                  >
+                    <Icon name="plus" size="xs" />
+                    {{ t('chatStudio.ppt.addBullet') }}
+                  </button>
+                </template>
+                <ul v-else class="space-y-1.5 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
                   <li v-for="(b, bi) in currentSlide.rightBullets || []" :key="bi" class="flex items-start gap-1.5">
                     <span :style="{ color: themeSpec.accent }">•</span>
                     <span>{{ b }}</span>
@@ -233,18 +293,53 @@
                   class="rounded-xl border p-3"
                   :style="{ backgroundColor: themeSpec.cardBg, borderColor: themeSpec.border }"
                 >
-                  <div class="text-lg font-extrabold sm:text-2xl" :style="{ color: themeSpec.accent }">
-                    {{ m.value }}
-                  </div>
-                  <div class="mt-1 text-xs font-semibold" :style="{ color: themeSpec.text }">
-                    {{ m.label }}
-                  </div>
-                  <div v-if="m.desc" class="mt-0.5 text-[11px]" :style="{ color: themeSpec.muted }">
-                    {{ m.desc }}
-                  </div>
+                  <template v-if="inlineEdit">
+                    <input
+                      v-model="m.value"
+                      class="w-full rounded border px-1.5 py-0.5 text-sm font-extrabold sm:text-base"
+                      :style="{ color: themeSpec.accent, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                      @change="emitDeckChange"
+                    />
+                    <input
+                      v-model="m.label"
+                      class="mt-1 w-full rounded border px-1.5 py-0.5 text-xs font-semibold"
+                      :style="{ color: themeSpec.text, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                      @change="emitDeckChange"
+                    />
+                    <input
+                      v-model="m.desc"
+                      class="mt-1 w-full rounded border px-1.5 py-0.5 text-[11px]"
+                      :style="{ color: themeSpec.muted, borderColor: themeSpec.border, backgroundColor: themeSpec.bg }"
+                      @change="emitDeckChange"
+                    />
+                  </template>
+                  <template v-else>
+                    <div class="text-lg font-extrabold sm:text-2xl" :style="{ color: themeSpec.accent }">
+                      {{ m.value }}
+                    </div>
+                    <div class="mt-1 text-xs font-semibold" :style="{ color: themeSpec.text }">
+                      {{ m.label }}
+                    </div>
+                    <div v-if="m.desc" class="mt-0.5 text-[11px]" :style="{ color: themeSpec.muted }">
+                      {{ m.desc }}
+                    </div>
+                  </template>
                 </div>
               </div>
-              <ul v-if="currentSlide.bullets?.length" class="space-y-1 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
+              <template v-if="inlineEdit">
+                <div v-for="(_, bi) in currentSlide.bullets || []" :key="bi" class="flex items-center gap-1.5">
+                  <input
+                    v-model="currentSlide.bullets![bi]"
+                    class="flex-1 rounded border px-2 py-0.5 text-xs"
+                    :style="{ color: themeSpec.text, borderColor: themeSpec.border, backgroundColor: themeSpec.cardBg }"
+                    @change="emitDeckChange"
+                  />
+                  <button type="button" class="rounded p-0.5 text-red-500 hover:bg-red-500/10" @click="removeBullet(bi)">
+                    <Icon name="x" size="xs" />
+                  </button>
+                </div>
+              </template>
+              <ul v-else-if="currentSlide.bullets?.length" class="space-y-1 text-xs sm:text-sm" :style="{ color: themeSpec.text }">
                 <li v-for="(b, bi) in currentSlide.bullets" :key="bi" class="flex items-start gap-2">
                   <span :style="{ color: themeSpec.accent }">•</span>
                   <span>{{ b }}</span>
@@ -426,99 +521,40 @@
       </div>
     </div>
 
-    <!-- 全屏路演遮罩（支持键盘左右翻页与 ESC 退出） -->
-    <Teleport to="body">
-      <div
-        v-if="fullscreen && currentSlide"
-        class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 p-4 sm:p-10"
-      >
-        <div class="mb-3 flex w-full max-w-6xl items-center justify-between text-xs text-gray-300">
-          <span>{{ localDeck.title }} ({{ currentIndex + 1 }} / {{ slides.length }})</span>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              :disabled="currentIndex <= 0"
-              class="rounded-lg bg-white/10 px-2.5 py-1 hover:bg-white/20 disabled:opacity-40"
-              @click="currentIndex = Math.max(0, currentIndex - 1)"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              :disabled="currentIndex >= slides.length - 1"
-              class="rounded-lg bg-white/10 px-2.5 py-1 hover:bg-white/20 disabled:opacity-40"
-              @click="currentIndex = Math.min(slides.length - 1, currentIndex + 1)"
-            >
-              →
-            </button>
-            <button
-              type="button"
-              class="rounded-lg bg-white/15 px-3 py-1 font-medium text-white hover:bg-white/25"
-              @click="fullscreen = false"
-            >
-              ESC · {{ t('common.close') }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          class="aspect-video w-full max-w-6xl overflow-hidden rounded-2xl shadow-2xl"
-          :style="slideContainerStyle"
-        >
-          <div class="flex h-full flex-col justify-center p-10 sm:p-16">
-            <h2
-              class="text-2xl font-extrabold sm:text-5xl"
-              :style="{
-                color:
-                  currentSlide.layout === 'cover' || currentSlide.layout === 'closing'
-                    ? themeSpec.coverText
-                    : themeSpec.text
-              }"
-            >
-              {{ currentSlide.title }}
-            </h2>
-            <p
-              v-if="currentSlide.subtitle"
-              class="mt-3 text-base sm:text-2xl"
-              :style="{
-                color:
-                  currentSlide.layout === 'cover' || currentSlide.layout === 'closing'
-                    ? themeSpec.coverMuted
-                    : themeSpec.muted
-              }"
-            >
-              {{ currentSlide.subtitle }}
-            </p>
-            <ul
-              v-if="currentSlide.bullets?.length"
-              class="mt-6 space-y-3 text-base sm:text-2xl"
-              :style="{ color: themeSpec.text }"
-            >
-              <li v-for="(b, bi) in currentSlide.bullets" :key="bi" class="flex items-start gap-3">
-                <span :style="{ color: themeSpec.accent }">•</span>
-                <span>{{ b }}</span>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <!-- 全屏路演遮罩（按需异步挂载，支持键盘左右翻页与 ESC 退出） -->
+    <PptFullscreenModal
+      v-if="fullscreen && currentSlide"
+      :deck-title="localDeck.title"
+      :deck-subtitle="localDeck.subtitle"
+      :slide="currentSlide"
+      :current-index="currentIndex"
+      :slide-count="slides.length"
+      :theme-spec="themeSpec"
+      :slide-container-style="slideContainerStyle"
+      @prev="currentIndex = Math.max(0, currentIndex - 1)"
+      @next="currentIndex = Math.min(slides.length - 1, currentIndex + 1)"
+      @close="fullscreen = false"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 /**
  * [INPUT]: 接收结构化演示文稿 deck 及可选网关凭据 apiKey/chatModel/imageModel
- * [OUTPUT]: 渲染 16:9 多版式幻灯片画布、主题实时换肤、原地编辑、单页 AI 重写/配图与 .pptx 导出
- * [POS]: views/user/chat 的演示文稿交互卡片组件，被 ChatMessageList 嵌入展示
+ * [OUTPUT]: 渲染 16:9 多版式幻灯片画布、主题实时换肤、全版式原地编辑、单页 AI 重写/配图、按需全屏路演与 .pptx 导出
+ * [POS]: views/user/chat 的演示文稿交互卡片组件，被 ChatMessageList 异步挂载展示
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { PPT_THEMES, type PptDeck, type PptThemeId } from './types'
 import { exportDeckToPptx } from './pptExport'
 import { illustrateSinglePptSlide, regenerateSinglePptSlide } from './api'
+
+const PptFullscreenModal = defineAsyncComponent(() =>
+  import('./PptFullscreenModal.vue').then((m) => m.default)
+)
 
 const props = defineProps<{
   deck: PptDeck
@@ -592,6 +628,20 @@ function removeBullet(idx: number) {
   emitDeckChange()
 }
 
+function addColumnBullet(col: 'leftBullets' | 'rightBullets') {
+  if (!currentSlide.value) return
+  if (!currentSlide.value[col]) currentSlide.value[col] = []
+  currentSlide.value[col]!.push(t('chatStudio.ppt.newBullet'))
+  emitDeckChange()
+}
+
+function removeColumnBullet(col: 'leftBullets' | 'rightBullets', idx: number) {
+  const list = currentSlide.value?.[col]
+  if (!list) return
+  list.splice(idx, 1)
+  emitDeckChange()
+}
+
 async function handleExportPptx() {
   exporting.value = true
   try {
@@ -643,19 +693,4 @@ async function handleIllustrateSlide() {
     slideBusy.value = false
   }
 }
-
-function onFullscreenKey(e: KeyboardEvent) {
-  if (!fullscreen.value) return
-  if (e.key === 'Escape') fullscreen.value = false
-  else if (e.key === 'ArrowRight' || e.key === ' ') {
-    e.preventDefault()
-    currentIndex.value = Math.min(slides.value.length - 1, currentIndex.value + 1)
-  } else if (e.key === 'ArrowLeft') {
-    e.preventDefault()
-    currentIndex.value = Math.max(0, currentIndex.value - 1)
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', onFullscreenKey))
-onUnmounted(() => window.removeEventListener('keydown', onFullscreenKey))
 </script>

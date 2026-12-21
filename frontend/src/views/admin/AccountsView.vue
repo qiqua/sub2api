@@ -623,7 +623,8 @@
  * [POS]: views/admin 的账号全生命周期管理主视图，承载 /admin/accounts 路由
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, toRaw, useId, watch, type Ref } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, toRaw, useId, watch } from 'vue'
+import { useLazyModalMount } from '@/composables/useLazyModalMount'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -803,17 +804,6 @@ const reAuthAcc = ref<Account | null>(null)
 const testingAcc = ref<Account | null>(null)
 const statsAcc = ref<Account | null>(null)
 const showSchedulePanel = ref(false)
-const useLazyModalMount = (visible: Ref<boolean>) => {
-  const mounted = ref(visible.value)
-  watch(
-    visible,
-    (isOpen) => {
-      if (isOpen) mounted.value = true
-    },
-    { flush: 'sync' }
-  )
-  return mounted
-}
 const mountedSync = useLazyModalMount(showSync)
 const mountedImportData = useLazyModalMount(showImportData)
 const mountedBulkEdit = useLazyModalMount(showBulkEdit)
@@ -1383,7 +1373,7 @@ const iqFilterPills = computed(() => [
 ])
 
 const loadIQSummary = async () => {
-  if (iqSummaryLoading.value) return
+  if (iqSummaryLoading.value || typeof adminAPI.accounts?.getIQSummary !== 'function') return
   iqSummaryLoading.value = true
   try {
     const raw = toRaw(params) as Record<string, unknown>

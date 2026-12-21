@@ -60,7 +60,7 @@
         <p
           v-if="catalog.status.result"
           class="mt-3 text-sm"
-          :class="!catalog.status.result.startsWith('OK') && 'text-red-600'"
+          :class="!catalog.status.result.startsWith('OK') && 'text-red-600 dark:text-red-400'"
         >
           {{ checkResult }}
         </p>
@@ -155,7 +155,14 @@
               {{ p('apply') }} · {{ selections.size }}
             </button>
           </div>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              v-model="search"
+              type="search"
+              class="input max-w-sm"
+              :placeholder="p('search')"
+              :aria-label="p('search')"
+            />
             <button
               v-for="kind in kinds"
               :key="kind"
@@ -187,11 +194,11 @@
                   class="chip"
                   :class="
                     d.verification === 'matched'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
                   "
                   >{{ p(d.verification) }}</span
-                ><span v-if="d.conflict" class="chip bg-amber-100 text-amber-800">{{ p('conflict') }}</span>
+                ><span v-if="d.conflict" class="chip bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">{{ p('conflict') }}</span>
                 <label class="ml-auto flex items-center gap-2 text-xs"
                   >{{ p('selectPrice') }}
                   <select
@@ -386,6 +393,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import {
   priceCatalogAPI as api,
   type PriceCatalog,
@@ -431,9 +439,12 @@ const filteredRows = computed(() =>
       (r.model + ' ' + r.litellm_provider).toLowerCase().includes(search.value.trim().toLowerCase())
   )
 )
-const filteredDiff = computed(() =>
-  (catalog.value?.changes ?? []).filter((d) => matches(d, diffFilter.value))
-)
+const filteredDiff = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return (catalog.value?.changes ?? []).filter(
+    (d) => matches(d, diffFilter.value) && (!q || d.model.toLowerCase().includes(q))
+  )
+})
 const pageCount = computed(() =>
   Math.max(1, Math.ceil((tab.value === 'catalog' ? filteredRows.value : filteredDiff.value).length / 40))
 )
@@ -455,12 +466,12 @@ const diffFields = (d: CatalogChange) =>
     .sort()
 const date = (v: string | null) => (v ? new Date(v).toLocaleString(locale.value) : p('never'))
 const tones: Record<string, string> = {
-  manual: 'bg-amber-100 text-amber-800',
-  synced: 'bg-blue-100 text-blue-800',
-  added: 'bg-emerald-100 text-emerald-800',
-  removed: 'bg-red-100 text-red-800'
+  manual: 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+  synced: 'bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
+  added: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+  removed: 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300'
 }
-const tone = (k: string) => tones[k] ?? 'bg-gray-100 text-gray-700'
+const tone = (k: string) => tones[k] ?? 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-dark-200'
 const checkResult = computed(() => {
   const result = catalog.value?.status.result ?? ''
   const m = result.match(/^OK · ([0-9]+) models · ([0-9]+) unsupported$/)
@@ -488,7 +499,11 @@ function chosenCard(d: CatalogChange) {
   if (!source || source === 'primary') return d.after
   return d.evidence.find((e) => e.url === source)?.price ?? null
 }
-const referenceName = (url: string) => (url === 'https://models.dev/api.json' ? 'models.dev' : 'LiteLLM')
+const referenceName = (url: string) => {
+  if (url.includes('models.dev')) return 'models.dev'
+  if (url.includes('basellm')) return 'BaseLLM'
+  return 'LiteLLM'
+}
 const sourceFields = (d: CatalogChange) =>
   [
     ...new Set([
@@ -571,7 +586,7 @@ function openEdit(row?: PriceRow) {
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
-  return typeof e === 'object' && e && 'message' in e ? String(e.message) : p('failed')
+  return extractApiErrorMessage(e, p('failed'))
 }
 async function load() {
   const next = await api.get()
@@ -647,7 +662,7 @@ tbody tr + tr {
   @apply border-t border-gray-100 dark:border-dark-700;
 }
 dt {
-  @apply mb-1 text-xs text-gray-500;
+  @apply mb-1 text-xs text-gray-500 dark:text-dark-400;
 }
 .numeric {
   @apply text-right tabular-nums;

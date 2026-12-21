@@ -594,17 +594,24 @@ async function ensureActiveHTML(): Promise<string> {
     activeHTML.value = item.html
     return item.html
   }
+  const targetId = item.id
   modalLoading.value = true
   try {
-    const res = await getPelicanShowcaseHTML(item.id, authStore.isAdmin)
-    activeHTML.value = res.html
+    const res = await getPelicanShowcaseHTML(targetId, authStore.isAdmin)
     item.html = res.html
+    if (activeItem.value?.id === targetId) {
+      activeHTML.value = res.html
+    }
     return res.html
   } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, t('pelicanShowcase.loadHtmlFailed')))
+    if (activeItem.value?.id === targetId) {
+      appStore.showError(extractApiErrorMessage(err, t('pelicanShowcase.loadHtmlFailed')))
+    }
     return ''
   } finally {
-    modalLoading.value = false
+    if (activeItem.value?.id === targetId) {
+      modalLoading.value = false
+    }
   }
 }
 
@@ -677,10 +684,10 @@ function formatFullTime(iso: string): string {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (!activeItem.value) return
+  if (!activeItem.value || e.altKey || e.ctrlKey || e.metaKey) return
   if (e.key === 'Escape') closeModal()
-  else if (e.key === 'ArrowLeft') stepActive(-1)
-  else if (e.key === 'ArrowRight') stepActive(1)
+  else if (!showSource.value && e.key === 'ArrowLeft') stepActive(-1)
+  else if (!showSource.value && e.key === 'ArrowRight') stepActive(1)
 }
 
 onMounted(() => {
