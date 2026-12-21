@@ -1,8 +1,8 @@
--- Preserve quality_config_epoch stability across runtime health-probe, privacy-sync, and billing-probe extra writes.
+-- Preserve quality_config_epoch stability across runtime health-probe and billing-probe extra writes.
 CREATE OR REPLACE FUNCTION quality_account_epoch_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     ignored_extra CONSTANT text[] := ARRAY['openai_excel_bps','openai_excel_bps_all_models','openai_excel_bps_models',
-        'hookai_iq_check','privacy_mode','upstream_billing_probe',
+        'hookai_iq_check','upstream_billing_probe',
         'codex_usage_updated_at','codex_primary_over_secondary_percent',
         'codex_5h_reset_after_seconds','codex_5h_reset_at','codex_5h_used_percent','codex_5h_window_minutes',
         'codex_7d_reset_after_seconds','codex_7d_reset_at','codex_7d_used_percent','codex_7d_window_minutes',

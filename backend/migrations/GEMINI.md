@@ -17,6 +17,6 @@ migrations.go: 嵌入式 SQL 迁移文件系统导出入口
 270_hookai_announcement_show_in_header.sql: 为 announcements 表幂等新增 show_in_header 顶栏轮播开关列
 271_hookai_global_price_catalog.sql: 幂等创建 global_price_catalog 与 global_price_catalog_audit 全局多源模型价卡表
 272_fix_auth_cache_invalidation_trigger_jsonb.sql: 修复分组变更触发器对 JSONB 列 auto_route_group_ids 的包含查询并剔除纯名称变更抖动
-273_quality_epoch_ignore_runtime_extra.sql: 将运行时智商探测、隐私模式与上游计费探测写入纳入 quality_account_epoch_guard 忽略集
+273_quality_epoch_ignore_runtime_extra.sql: 将运行时智商探测与上游计费探测写入纳入 quality_account_epoch_guard 忽略集，保留 privacy_mode 等调度策略变更纪元递增
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md
