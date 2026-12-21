@@ -2,6 +2,13 @@
 
 package repository
 
+/**
+ * [INPUT]: 依赖 PostgreSQL 集成测试库（integrationEntClient / integrationDB）与最新数据库迁移触发器
+ * [OUTPUT]: 验证 API Key、用户与分组（含 JSONB auto_route_group_ids 自动路由候选组）的鉴权缓存失效发件箱触发契约
+ * [POS]: 位于 internal/repository 集成测试套件，守卫数据库级鉴权快照一致性触发器语义
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
 import (
 	"context"
 	"crypto/sha256"
@@ -102,6 +109,34 @@ func TestAuthCacheInvalidationTriggers_CoverSecurityMutationsOnly(t *testing.T) 
 	clear()
 	_, err = integrationDB.ExecContext(ctx, "UPDATE groups SET status = 'active' WHERE id = $1", group.ID)
 	require.NoError(t, err)
+	clear()
+
+	autoKeyValue := fmt.Sprintf("sk-auth-outbox-auto-%d", suffix)
+	autoSum := sha256.Sum256([]byte(autoKeyValue))
+	autoCacheKey := hex.EncodeToString(autoSum[:])
+	autoKey := &service.APIKey{
+		UserID:            user.ID,
+		Key:               autoKeyValue,
+		Name:              "outbox-auto",
+		Status:            service.StatusActive,
+		RoutingMode:       service.APIKeyRoutingModeAuto,
+		AutoRouteGroupIDs: []int64{group.ID},
+	}
+	require.NoError(t, apiKeyRepo.Create(ctx, autoKey))
+	t.Cleanup(func() {
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM api_keys WHERE id = $1", autoKey.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM auth_cache_invalidation_outbox WHERE cache_key = $1", autoCacheKey)
+	})
+	_, _ = integrationDB.ExecContext(ctx, "DELETE FROM auth_cache_invalidation_outbox WHERE cache_key = $1", autoCacheKey)
+	_, err = integrationDB.ExecContext(ctx, "UPDATE groups SET status = 'disabled' WHERE id = $1", group.ID)
+	require.NoError(t, err)
+	var autoCount int
+	require.NoError(t, integrationDB.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM auth_cache_invalidation_outbox WHERE cache_key = $1", autoCacheKey).Scan(&autoCount))
+	require.Equal(t, 1, autoCount, "group disable must also enqueue auto-routed keys via JSONB containment")
+	_, err = integrationDB.ExecContext(ctx, "UPDATE groups SET status = 'active' WHERE id = $1", group.ID)
+	require.NoError(t, err)
+	_, _ = integrationDB.ExecContext(ctx, "DELETE FROM auth_cache_invalidation_outbox WHERE cache_key = $1", autoCacheKey)
 	clear()
 
 	_, err = integrationDB.ExecContext(ctx,
