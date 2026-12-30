@@ -2085,6 +2085,11 @@ func (s *OpenAIGatewayService) handleSSEToJSONWithOptions(resp *http.Response, c
 			}
 		}
 		if status := contextRejectionEventStatus(terminalPayload); status != 0 {
+			// Grok converts the response locally and has no OpenAI compact retry loop.
+			if opts.convertGrokCompact {
+				writeContextRejection(c, status, "responses")
+				return nil, ErrUpstreamContextRejection
+			}
 			return nil, compactOrWriteContextRejection(c, status, terminalPayload)
 		}
 		msg := extractOpenAISSEErrorMessage(terminalPayload)

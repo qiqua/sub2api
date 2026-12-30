@@ -310,8 +310,10 @@ func TestForwardGrokResponsesRemoteCompactionV2Errors(t *testing.T) {
 		require.Error(t, err)
 		_, leaked := asOpenAICompactFallbackSignal(err)
 		require.False(t, leaked)
+		require.ErrorIs(t, err, ErrUpstreamContextRejection)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Equal(t, "context_length_exceeded", gjson.GetBytes(rec.Body.Bytes(), "error.code").String())
+		require.Equal(t, contextRejectionMessage, gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
 	})
 
 	t.Run("upstream 429 fails over cleanly without mutating context", func(t *testing.T) {
