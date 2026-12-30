@@ -51,7 +51,7 @@
           :disabled="loadingModels || status === 'connecting'"
         />
         <p v-if="catalogFailed" role="alert" class="input-hint">{{ t('admin.accounts.manual.catalogError') }}</p>
-        <p v-else-if="!loadingModels && availableModels.length === 0" role="status" class="input-hint">{{ t('admin.accounts.manual.catalogEmpty') }}</p>
+        <p v-else-if="manualMode && !loadingModels && availableModels.length === 0" role="status" class="input-hint">{{ t('admin.accounts.manual.catalogEmpty') }}</p>
         <p v-if="onlyMediaModels" role="status" class="input-hint">{{ t('admin.accounts.manual.onlyMedia') }}</p>
         <p v-else-if="isGrokAccount && !manualMode" class="input-hint">{{ t('admin.accounts.grok.testModeHint') }}</p>
       </div>
@@ -68,8 +68,18 @@
           :disabled="loadingModels || status === 'connecting'"
           value-key="id"
           label-key="display_name"
+          searchable
+          :creatable="!manualMode"
+          :creatable-prefix="t('admin.accounts.useCustomTestModel')"
           :placeholder="loadingModels ? t('common.loading') + '...' : t('admin.accounts.selectTestModel')"
         />
+        <p
+          v-if="!manualMode && !loadingModels && !catalogFailed && modelOptionsForMode.length === 0"
+          role="status"
+          class="text-xs text-amber-600 dark:text-amber-400"
+        >
+          {{ t('admin.accounts.emptyTestModelsHint') }}
+        </p>
       </div>
 
 

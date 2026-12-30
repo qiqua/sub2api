@@ -24,6 +24,19 @@ import (
 // choices[0].message.content, refusal parts into choices[0].message.refusal;
 // function_call items become tool_calls.
 func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatCompletionsResponse {
+	return ResponsesToChatCompletionsWithOptions(resp, model, ResponsesToChatCompletionsOptions{})
+}
+
+// ResponsesToChatCompletionsOptions carries output choices that depend on the caller.
+type ResponsesToChatCompletionsOptions struct {
+	// AnthropicReasoningDetails adds the signed Anthropic thinking blocks of the
+	// response as reasoning_details. Set it only where the request direction
+	// replays them, so other paths keep their previous output.
+	AnthropicReasoningDetails bool
+}
+
+// ResponsesToChatCompletionsWithOptions is ResponsesToChatCompletions with opts applied.
+func ResponsesToChatCompletionsWithOptions(resp *ResponsesResponse, model string, opts ResponsesToChatCompletionsOptions) *ChatCompletionsResponse {
 	id := resp.ID
 	if id == "" {
 		id = generateChatCmplID()
@@ -40,11 +53,13 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	var contentText string
 	var refusalText string
 	var reasoningText string
+	var reasoningJoiner ReasoningJoiner
+	var reasoningDetails []ChatReasoningDetail
 	var toolCalls []ChatToolCall
 	var annotations []ChatAnnotation
 	textRuneOffset := 0
 
-	for _, item := range resp.Output {
+	for index, item := range resp.Output {
 		switch item.Type {
 		case "message":
 			for _, part := range item.Content {
@@ -87,7 +102,12 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 				},
 			})
 		case "reasoning":
-			reasoningText += responsesReasoningText(item)
+			reasoningText += responsesReasoningText(&reasoningJoiner, index, item)
+			if opts.AnthropicReasoningDetails {
+				if detail, ok := anthropicThinkingReasoningDetail(item.EncryptedContent, len(reasoningDetails)); ok {
+					reasoningDetails = append(reasoningDetails, detail)
+				}
+			}
 		case "web_search_call":
 			// silently consumed — results already incorporated into text output
 		}
@@ -109,6 +129,9 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	if reasoningText != "" {
 		msg.ReasoningContent = reasoningText
 	}
+	if len(reasoningDetails) > 0 {
+		msg.ReasoningDetails, _ = json.Marshal(reasoningDetails)
+	}
 
 	finishReason := responsesStatusToChatFinishReason(resp.Status, resp.IncompleteDetails, toolCalls)
 
@@ -121,6 +144,22 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	out.Usage = chatUsageFromResponsesUsage(resp.Usage)
 
 	return out
+}
+
+const anthropicReasoningDetailFormat = "anthropic-claude-v1"
+
+// anthropicThinkingReasoningDetail exposes a bridged Anthropic thinking block
+// as a reasoning_details entry. The block travels as its opaque envelope: the
+// signature covers the thinking text, and a client-visible copy of that text can
+// be rewritten on its way out, which would invalidate the signature on replay.
+func anthropicThinkingReasoningDetail(encrypted string, index int) (ChatReasoningDetail, bool) {
+	if !strings.HasPrefix(encrypted, anthropicThinkingEnvelopePrefix) {
+		return ChatReasoningDetail{}, false
+	}
+	if _, err := decodeAnthropicThinking(encrypted); err != nil {
+		return ChatReasoningDetail{}, false
+	}
+	return ChatReasoningDetail{Type: "reasoning.encrypted", Data: encrypted, Format: anthropicReasoningDetailFormat, Index: index}, true
 }
 
 func responsesStatusToChatFinishReason(status string, details *ResponsesIncompleteDetails, toolCalls []ChatToolCall) string {
@@ -164,6 +203,8 @@ type ResponsesEventToChatState struct {
 	OutputIndexToToolIndex map[int]int // Responses output_index → Chat tool_calls index
 	OutputIndexToArguments map[int]string
 	argumentBuffers        map[int]*strings.Builder
+	reasoningJoiner        ReasoningJoiner
+	refusal                *chatRefusalStream
 	IncludeUsage           bool
 	Usage                  *ChatUsage
 
@@ -171,6 +212,10 @@ type ResponsesEventToChatState struct {
 	// custom_tool_call that IsServerSideSearchCall then never becomes a tool
 	// call, because xAI runs it itself.
 	XAIServerSideSearch bool
+	// AnthropicReasoningDetails emits signed Anthropic thinking blocks as
+	// reasoning_details; see ResponsesToChatCompletionsOptions.
+	AnthropicReasoningDetails bool
+	NextReasoningIndex        int // next reasoning_details index to assign
 }
 
 // NewResponsesEventToChatState returns an initialised stream state.
@@ -194,8 +239,18 @@ func ResponsesEventToChatChunks(evt *ResponsesStreamEvent, state *ResponsesEvent
 	case "response.output_text.annotation.added":
 		return resToChatHandleTextAnnotationAdded(evt, state)
 	case "response.refusal.delta":
-		return resToChatHandleRefusalDelta(evt, state)
+		return resToChatRefusal(evt, state, evt.Delta)
+	case "response.refusal.done":
+		return resToChatRefusal(evt, state, evt.Refusal)
+	case "response.content_part.done":
+		if evt.Part != nil && evt.Part.Type == "refusal" {
+			return resToChatRefusal(evt, state, evt.Part.Refusal)
+		}
+		return nil
 	case "response.output_item.added":
+		if evt.OutputIndex == state.reasoningJoiner.item {
+			state.reasoningJoiner.item = -1 // the index now belongs to another item
+		}
 		return resToChatHandleOutputItemAdded(evt, state)
 	case "response.output_item.done":
 		return resToChatHandleOutputItemDone(evt, state)
@@ -220,25 +275,6 @@ func ResponsesEventToChatChunks(evt *ResponsesStreamEvent, state *ResponsesEvent
 	default:
 		return nil
 	}
-}
-
-func resToChatHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
-	if evt.Item == nil {
-		return nil
-	}
-
-	completed := *evt
-	switch evt.Item.Type {
-	case "function_call":
-		completed.Type = "response.function_call_arguments.done"
-		completed.Arguments = evt.Item.Arguments
-	case "custom_tool_call":
-		completed.Type = "response.custom_tool_call_input.done"
-		completed.Input = evt.Item.Input
-	default:
-		return nil
-	}
-	return resToChatHandleFuncArgsDone(&completed, state)
 }
 
 // FinalizeResponsesChatStream emits a final chunk with finish_reason if the
@@ -349,12 +385,99 @@ func responsesAnnotationToChat(ann ResponsesAnnotation, runeOffset int) (ChatAnn
 	}, true
 }
 
-func resToChatHandleRefusalDelta(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
-	if evt.Delta == "" {
+// Chat exposes one append-only refusal. Keep the text once and remember where
+// each message and content part started so snapshots can only extend it.
+type chatRefusalStream struct {
+	sent  strings.Builder
+	items map[int]*chatRefusalItem
+}
+
+type chatRefusalItem struct {
+	chatRefusalSpan
+	id    string
+	parts map[int]*chatRefusalSpan
+}
+
+type chatRefusalSpan struct {
+	start int // byte offset in chatRefusalStream.sent
+	done  bool
+}
+
+func (stream *chatRefusalStream) spanFor(evt *ResponsesStreamEvent) *chatRefusalSpan {
+	id := evt.ItemID
+	if evt.Item != nil && evt.Item.ID != "" {
+		id = evt.Item.ID
+	}
+	item := stream.items[evt.OutputIndex]
+	if item == nil || (id != "" && item.id != "" && item.id != id) {
+		item = &chatRefusalItem{
+			chatRefusalSpan: chatRefusalSpan{start: stream.sent.Len()},
+			parts:           make(map[int]*chatRefusalSpan),
+		}
+		stream.items[evt.OutputIndex] = item
+	}
+	if item.id == "" {
+		item.id = id
+	}
+
+	// An item snapshot may omit non-refusal parts and renumber the rest.
+	// Match it against the whole message, not individual content indices.
+	if evt.Type == "response.output_item.done" {
+		return &item.chatRefusalSpan
+	}
+	if item.done {
 		return nil
 	}
-	refusal := evt.Delta
-	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Refusal: &refusal})}
+	if item.parts[evt.ContentIndex] == nil {
+		item.parts[evt.ContentIndex] = &chatRefusalSpan{start: stream.sent.Len()}
+	}
+	return item.parts[evt.ContentIndex]
+}
+
+func resToChatRefusal(evt *ResponsesStreamEvent, state *ResponsesEventToChatState, text string) []ChatCompletionsChunk {
+	if state.Finalized || text == "" {
+		return nil
+	}
+	if state.refusal == nil {
+		state.refusal = &chatRefusalStream{items: make(map[int]*chatRefusalItem)}
+	}
+	stream := state.refusal
+	span := stream.spanFor(evt)
+	if span == nil {
+		return nil
+	}
+	if evt.Type == "response.refusal.delta" {
+		if span.done {
+			return nil
+		}
+	} else {
+		tail, ok := strings.CutPrefix(text, stream.sent.String()[span.start:])
+		if !ok {
+			return nil
+		}
+		span.done = true
+		if tail == "" {
+			return nil
+		}
+		text = tail
+	}
+	_, _ = stream.sent.WriteString(text)
+	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Refusal: &text})}
+}
+
+func chatRefusalText(items ...ResponsesOutput) string {
+	var refusal strings.Builder
+	for _, item := range items {
+		if item.Type != "message" {
+			continue
+		}
+		for _, part := range item.Content {
+			if part.Type == "refusal" {
+				_, _ = refusal.WriteString(part.Refusal)
+			}
+		}
+	}
+	return refusal.String()
 }
 
 func resToChatHandleOutputItemAdded(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
@@ -382,6 +505,40 @@ func resToChatHandleOutputItemAdded(evt *ResponsesStreamEvent, state *ResponsesE
 			},
 		}},
 	})}
+}
+
+func resToChatHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
+	if evt.Item == nil {
+		return nil
+	}
+	switch evt.Item.Type {
+	case "message":
+		return resToChatRefusal(evt, state, chatRefusalText(*evt.Item))
+	case "function_call", "custom_tool_call":
+		completed := *evt
+		if evt.Item.Type == "function_call" {
+			completed.Type = "response.function_call_arguments.done"
+			completed.Arguments = evt.Item.Arguments
+		} else {
+			completed.Type = "response.custom_tool_call_input.done"
+			completed.Input = evt.Item.Input
+		}
+		return resToChatHandleFuncArgsDone(&completed, state)
+	}
+	// The reasoning signature is complete only on the done event.
+	if !state.AnthropicReasoningDetails || evt.Item.Type != "reasoning" {
+		return nil
+	}
+	detail, ok := anthropicThinkingReasoningDetail(evt.Item.EncryptedContent, state.NextReasoningIndex)
+	if !ok {
+		return nil
+	}
+	state.NextReasoningIndex++
+	raw, err := json.Marshal([]ChatReasoningDetail{detail})
+	if err != nil {
+		return nil
+	}
+	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{ReasoningDetails: raw})}
 }
 
 func resToChatHandleFuncArgsDelta(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
@@ -437,11 +594,14 @@ func resToChatHandleReasoningDelta(evt *ResponsesStreamEvent, state *ResponsesEv
 	if evt.Delta == "" {
 		return nil
 	}
-	reasoning := evt.Delta
+	reasoning := state.reasoningJoiner.Join(evt.OutputIndex, evt.SummaryIndex, evt.Delta)
 	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{ReasoningContent: &reasoning})}
 }
 
 func resToChatHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
+	if state.Finalized {
+		return nil
+	}
 	state.Finalized = true
 	finishReason := "stop"
 
@@ -476,6 +636,15 @@ func resToChatHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventTo
 	}
 
 	var chunks []ChatCompletionsChunk
+	if evt.Response != nil && evt.Type != "response.failed" {
+		var sent string
+		if state.refusal != nil {
+			sent = state.refusal.sent.String()
+		}
+		if tail, ok := strings.CutPrefix(chatRefusalText(evt.Response.Output...), sent); ok && tail != "" {
+			chunks = append(chunks, makeChatDeltaChunk(state, ChatDelta{Refusal: &tail}))
+		}
+	}
 	chunks = append(chunks, makeChatFinishChunk(state, finishReason))
 
 	if state.IncludeUsage && state.Usage != nil {

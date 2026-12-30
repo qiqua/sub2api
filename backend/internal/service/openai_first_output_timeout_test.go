@@ -201,6 +201,7 @@ func TestOpenAIFirstOutputTimeoutForReasoningEffort(t *testing.T) {
 	require.Equal(t, 300*time.Second, svc.openAIFirstOutputTimeout("high"))
 	require.Equal(t, 300*time.Second, svc.openAIFirstOutputTimeout("xhigh"))
 	require.Equal(t, 300*time.Second, svc.openAIFirstOutputTimeout("max"))
+	require.Equal(t, 300*time.Second, svc.openAIFirstOutputTimeout("persistent"))
 }
 
 func TestOpenAIFirstOutputTimeoutDisabledWhenFailoverDisabled(t *testing.T) {
@@ -247,6 +248,22 @@ func TestOpenAIFirstOutputAttemptDeadlineSharesTotalBudget(t *testing.T) {
 	secondDeadline, secondWait := svc.openAIFirstOutputAttemptDeadline(c, secondAttemptStart, 25*time.Second)
 	require.Equal(t, requestStart.Add(25*time.Second), secondDeadline)
 	require.Positive(t, secondWait)
+}
+
+func TestOpenAIFirstOutputIntermediateAttemptLeavesBudgetForLastAccount(t *testing.T) {
+	svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{
+		OpenAIFirstOutputInitialAttemptTimeoutSeconds: 8,
+		OpenAIFirstOutputMaxSwitches:                  2,
+	}}}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	start := time.Now()
+	SetOpenAIFirstOutputAttemptContext(c, start, 1)
+	deadline, _ := svc.openAIFirstOutputAttemptDeadline(c, start.Add(9*time.Second), 30*time.Second)
+	require.Equal(t, start.Add(17*time.Second), deadline)
+
+	SetOpenAIFirstOutputAttemptContext(c, start, 2)
+	deadline, _ = svc.openAIFirstOutputAttemptDeadline(c, start.Add(18*time.Second), 30*time.Second)
+	require.Equal(t, start.Add(30*time.Second), deadline)
 }
 
 func TestOpenAIFirstOutputStageDefaultLimitIsIndependentFromScannerLimit(t *testing.T) {

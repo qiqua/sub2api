@@ -227,11 +227,18 @@ describe('admin AccountsView select all filtered results', () => {
       include_scheduler_score: '0'
     }))
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    listAccounts.mockResolvedValueOnce({ items: makeAccounts(1), total: 1, page: 1, page_size: 20, pages: 1 })
     await chooseFilter('allStatus', 'admin.accounts.status.error')
 
     expect(wrapper.text()).not.toContain('admin.accounts.bulkActions.selectedAll')
     expect(rows().every(row => !row.element.checked)).toBe(true)
-    await vi.waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3))
+
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(listAccounts).toHaveBeenCalledTimes(3)
+    expect(wrapper.getComponent({ name: 'Pagination' }).props('total')).toBe(1)
+    expect(rows()).toHaveLength(1)
   })
 
   it('keeps the original page selection when loading all results fails', async () => {

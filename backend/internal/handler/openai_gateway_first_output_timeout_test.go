@@ -54,6 +54,19 @@ func TestOpenAIFirstOutputFailoverDisabledByMaxSwitches(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestOpenAIPreOutputTimeoutsShareSwitchLimit(t *testing.T) {
+	count := 0
+	idle := &service.UpstreamFailoverError{SafeToFailoverAfterWrite: true, PreOutputIdleTimeout: true}
+	first := &service.UpstreamFailoverError{
+		StatusCode:               http.StatusGatewayTimeout,
+		ResponseBody:             []byte(`{"error":{"type":"first_output_timeout"}}`),
+		SafeToFailoverAfterWrite: true,
+	}
+	require.False(t, openAIFirstOutputFailoverExhausted(idle, &count, 1))
+	require.True(t, openAIFirstOutputFailoverExhausted(first, &count, 1))
+	require.Equal(t, 1, count)
+}
+
 func TestOpenAIFirstOutputFailoverLimitIgnoresOtherSafeErrors(t *testing.T) {
 	failoverErr := &service.UpstreamFailoverError{SafeToFailoverAfterWrite: true}
 	count := 0

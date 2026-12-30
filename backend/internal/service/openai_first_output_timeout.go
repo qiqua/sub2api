@@ -243,7 +243,7 @@ func (s *OpenAIGatewayService) openAIFirstOutputTimeout(reasoningEffort string) 
 	}
 	seconds := s.cfg.Gateway.OpenAIFirstOutputTimeoutSeconds
 	switch strings.ToLower(strings.TrimSpace(reasoningEffort)) {
-	case "high", "xhigh", "max":
+	case "high", "xhigh", "max", ReasoningEffortPersistent:
 		if override := s.cfg.Gateway.OpenAIHighEffortFirstOutputTimeoutSeconds; override > 0 {
 			seconds = override
 		}
@@ -296,10 +296,8 @@ func (s *OpenAIGatewayService) openAIFirstOutputPenalizeAccount() bool {
 
 // SetOpenAIFirstOutputAttemptContext binds request-level TTFT state to gin.Context.
 // The configured OpenAIFirstOutputTimeoutSeconds is treated as the total request
-// TTFT budget across account failover attempts. Attempt 0 can be capped by
-// OpenAIFirstOutputInitialAttemptTimeoutSeconds so a slow first account does not
-// consume the full request budget; later attempts use only the remaining request
-// budget.
+// TTFT budget across account failover attempts. Cap the first and intermediate
+// attempts so the final account can still use the remaining request budget.
 func SetOpenAIFirstOutputAttemptContext(c *gin.Context, requestStart time.Time, attemptIndex int) {
 	if c == nil {
 		return
@@ -357,11 +355,11 @@ func (s *OpenAIGatewayService) openAIFirstOutputAttemptDeadline(c *gin.Context, 
 	}
 	totalDeadline := requestStart.Add(totalBudget)
 	deadline := totalDeadline
-	if openAIFirstOutputAttemptIndex(c) == 0 {
-		if firstAttemptBudget := s.openAIFirstOutputInitialAttemptBudget(totalBudget); firstAttemptBudget > 0 {
-			firstAttemptDeadline := attemptStart.Add(firstAttemptBudget)
-			if firstAttemptDeadline.Before(deadline) {
-				deadline = firstAttemptDeadline
+	if attempt := openAIFirstOutputAttemptIndex(c); attempt == 0 || attempt < s.OpenAIFirstOutputMaxSwitches() {
+		if attemptBudget := s.openAIFirstOutputInitialAttemptBudget(totalBudget); attemptBudget > 0 {
+			attemptDeadline := attemptStart.Add(attemptBudget)
+			if attemptDeadline.Before(deadline) {
+				deadline = attemptDeadline
 			}
 		}
 	}

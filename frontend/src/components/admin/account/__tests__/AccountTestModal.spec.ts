@@ -78,9 +78,9 @@ function mountModal(account: Record<string, unknown> = {
       stubs: {
         BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
         Select: {
-          props: ['modelValue', 'options', 'valueKey', 'labelKey'],
+          props: ['modelValue', 'options', 'valueKey', 'labelKey', 'creatable'],
           emits: ['update:modelValue'],
-          template: `<select :value="modelValue" @change="$emit('update:modelValue', $event.target.value)">
+          template: `<select :value="modelValue" :data-creatable="creatable" @change="$emit('update:modelValue', $event.target.value)">
             <option v-for="option in options" :key="option[valueKey || 'value']" :disabled="option.disabled"
               :value="option[valueKey || 'value']">{{ option[labelKey || 'label'] }}</option></select>`
         },
@@ -277,6 +277,7 @@ describe('AccountTestModal', () => {
       const mode = wrapper.get('select[id$="-mode"]')
       await mode.setValue('tihu')
       const model = wrapper.get('select[id$="-model"]')
+      expect(model.attributes('data-creatable')).toBe('false')
       expect(model.find('option[value="gpt-image-1"]').exists()).toBe(false)
       const answer = wrapper.get('textarea[id$="-answer"]')
       expect((answer.element as HTMLTextAreaElement).value).toBe('17')
@@ -295,6 +296,7 @@ describe('AccountTestModal', () => {
       expect((answer.element as HTMLTextAreaElement).value.trim()).toBe('24')
       expect((wrapper.get('textarea[id$="-prompt"]').element as HTMLTextAreaElement).value.trim()).toBe('6 × 4?')
       await mode.setValue('pelican')
+      expect(model.attributes('data-creatable')).toBe('false')
       expect(wrapper.find('textarea[id$="-answer"]').exists()).toBe(false)
       await wrapper.get('textarea[id$="-prompt"]').setValue('Return SVG')
       await run.trigger('click')
@@ -395,5 +397,97 @@ describe('AccountTestModal', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe(error)
     expect(wrapper.text()).toContain('18')
     expect(wrapper.text()).not.toContain('admin.accounts.manual.passed')
+  })
+
+  it('shows the catalog error without the empty-list hint when model discovery fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    getAvailableModels.mockRejectedValueOnce(new Error('Model discovery failed'))
+    const wrapper = mountModal()
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('admin.accounts.manual.catalogError')
+    expect(wrapper.text()).not.toContain('admin.accounts.emptyTestModelsHint')
+    expect(wrapper.text()).not.toContain('admin.accounts.manual.catalogEmpty')
+    wrapper.unmount()
+  })
+
+  it('上游模型列表为空时展示提示，并支持手动输入 OpenAI 图片模型直接测试', async () => {
+    getAvailableModels.mockResolvedValue([])
+    global.fetch = vi.fn().mockResolvedValue(
+      createStreamResponse([
+        'data: {"type":"test_start","model":"gpt-image-2.6-sunburst"}\n',
+        'data: {"type":"image","image_url":"data:image/png;base64,QUJD","mime_type":"image/png"}\n',
+        'data: {"type":"test_complete","success":true}\n'
+      ])
+    ) as any
+
+    const wrapper = mount(AccountTestModal, {
+      props: {
+        show: false,
+        account: {
+          id: 99,
+          name: 'OpenAI APIKey Passthrough',
+          platform: 'openai',
+          type: 'apikey',
+          status: 'active'
+        }
+      } as any,
+      global: {
+        stubs: {
+          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          TextArea: {
+            props: ['modelValue'],
+            emits: ['update:modelValue'],
+            template: '<textarea class="textarea-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+          },
+          Icon: true
+        }
+      }
+    })
+
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('admin.accounts.emptyTestModelsHint')
+    expect(wrapper.text()).not.toContain('admin.accounts.manual.catalogEmpty')
+
+    const startButton = wrapper.findAll('button').find((btn) => btn.text().includes('admin.accounts.startTest'))!
+    expect(startButton.attributes('disabled')).toBeDefined()
+
+    // 打开模型下拉框并手动输入图片模型 ID
+    await wrapper.get('button[id$="-model"]').trigger('click')
+    await flushPromises()
+
+    const searchInput = document.body.querySelector<HTMLInputElement>('.select-search-input')
+    expect(searchInput).not.toBeNull()
+    searchInput!.value = 'gpt-image-2.6-sunburst'
+    searchInput!.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const creatableOption = document.body.querySelector<HTMLElement>('.select-option')
+    expect(creatableOption).not.toBeNull()
+    creatableOption!.click()
+    await flushPromises()
+
+    // 选中 gpt-image-* 后出现生图提示词输入框并解锁开始测试按钮
+    const promptInput = wrapper.find('textarea.textarea-stub')
+    expect(promptInput.exists()).toBe(true)
+    await promptInput.setValue('draw a sunburst poster')
+    expect(startButton.attributes('disabled')).toBeUndefined()
+
+    await startButton.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toEqual({
+      model_id: 'gpt-image-2.6-sunburst',
+      prompt: 'draw a sunburst poster',
+      mode: 'default'
+    })
+
+    wrapper.unmount()
+    document.body.innerHTML = ''
   })
 })

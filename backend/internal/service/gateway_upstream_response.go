@@ -935,11 +935,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 
-		if (eventName == "error" || (eventName == "" && gjson.Get(dataLine, "type").Str == "error")) && contextRejectionEventStatus([]byte(dataLine), eventName) != 0 {
-			writeContextRejection(c, resp.StatusCode, "messages")
-			return nil, "", nil, ErrUpstreamContextRejection
-		}
-		if eventName == "error" {
+		if eventName == "error" || (eventName == "" && strings.HasPrefix(strings.TrimSpace(dataLine), "{") && strings.EqualFold(strings.TrimSpace(gjson.Get(dataLine, "type").String()), "error")) {
+			if contextRejectionEventStatus([]byte(dataLine), eventName) != 0 {
+				writeContextRejection(c, resp.StatusCode, "messages")
+				return nil, "", nil, ErrUpstreamContextRejection
+			}
 			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
 		}
 
