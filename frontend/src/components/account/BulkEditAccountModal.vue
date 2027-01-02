@@ -1604,6 +1604,7 @@
           <GroupSelector
             v-model="groupIds"
             :groups="groups"
+            :platforms="targetSelectedPlatforms"
             aria-labelledby="bulk-edit-groups-label"
           />
         </div>

@@ -2532,6 +2532,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
+	streamDoneItems := newResponsesStreamOutputItems()
 	var firstTokenMs *int
 	responseID := ""
 	ttftMode := s.openAITTFTMode(ctx)
@@ -3017,6 +3018,12 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithReasoning(
 				markSemanticOutputStarted()
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			streamDoneItems.Observe(dataBytes)
+			if output := gjson.GetBytes(dataBytes, "response.output"); output.IsArray() && len(output.Array()) == 0 && gjson.ValidBytes(dataBytes) {
+				if filledData, filled := normalizeResponsesStreamingTerminalOutput(dataBytes, nil, streamDoneItems, nil); filled {
+					line = "data: " + string(filledData)
+				}
+			}
 		}
 		if suppressCurrentEvent {
 			pendingLines = pendingLines[:pendingFrameStart]

@@ -2,6 +2,7 @@
   <AppLayout>
     <div class="app-page-scroll">
       <MonitorHero
+        v-model:sort-by-availability="sortByAvailability"
         :overall-status="overallStatus"
         :interval-seconds="DEFAULT_INTERVAL_SECONDS"
         :window="currentWindow"
@@ -12,14 +13,13 @@
       />
 
       <MonitorCardGrid
-        :items="items"
+        :items="orderedItems"
         :window="currentWindow"
         :countdown-seconds="countdown"
         :loading="loading"
         :detail-cache="detailCache"
         @card-click="openDetail"
       />
-
       <PelicanShowcaseCard class="mt-6" />
 
       <MonitorDetailDialog
@@ -34,6 +34,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -61,6 +62,7 @@ const appStore = useAppStore()
 const items = ref<UserMonitorView[]>([])
 const loading = ref(false)
 const currentWindow = ref<MonitorWindow>('7d')
+const sortByAvailability = useLocalStorage('channel-status-sort-24h', false)
 const detailCache = reactive<Record<number, UserMonitorDetail>>({})
 const showDetail = ref(false)
 const detailTarget = ref<UserMonitorView | null>(null)
@@ -78,6 +80,12 @@ const autoRefresh = useAutoRefresh({
 const countdown = autoRefresh.countdown
 
 // ── Computed ──
+const orderedItems = computed(() => {
+  if (!sortByAvailability.value) return items.value
+  // Keep ties in server order and place missing samples below a measured 0%.
+  return [...items.value].sort((a, b) => (b.availability_24h ?? -1) - (a.availability_24h ?? -1))
+})
+
 const overallStatus = computed<OverallStatus>(() => {
   if (items.value.length === 0) return 'operational'
   for (const it of items.value) {
